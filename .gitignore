@@ -1,0 +1,28 @@
+# Never commit: recordings, queue state, credentials, session data
+recordings/
+marketing/queue-state/
+marketing/drafts/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.png
+*.jpg
+*.jpeg
+!marketing/platforms/*.md
+credentials/
+*.pem
+*.key
+.env
+.env.*
+sessions/
+*.session
+node_modules/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+# QA run outputs are committed on purpose (qa/runs/*.md) — only the raw
+# Playwright artifacts stay out:
+qa/runs/**/test-results/
+qa/runs/**/playwright-report/

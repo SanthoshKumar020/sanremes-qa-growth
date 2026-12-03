@@ -1,0 +1,4 @@
+Verification reports live here, one Markdown file per bug: `<bug-name>.md`.
+Template: what failed, what changed (files + lines), what was run, what passed,
+what is still untested, and what the user must check on his laptop. A branch
+without its report is not a proposal.
