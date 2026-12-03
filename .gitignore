@@ -26,3 +26,4 @@ Thumbs.db
 # Playwright artifacts stay out:
 qa/runs/**/test-results/
 qa/runs/**/playwright-report/
+desktop/release/

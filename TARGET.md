@@ -37,3 +37,23 @@ instead of the release.
 3. Re-run `qa/run-all.sh` against the new commit and keep the run log.
 4. Do not move the pin in the middle of a bug investigation — finish the
    investigation against the old pin first, then re-verify against the new one.
+
+## Prompt-send test branch (blocked, 2026-12-03)
+
+The prompt gap is real: the 7 smoke tests never type into the chat prompt or
+check a bot reply. The fix is a new test `e2e/prompt.spec.ts` on SanRemes
+branch `qa/prompt-send-test` (off `80b6bab1`), with the reply from the repo's
+own fake ACP CLI (`server/testing/fake-acp-cli.ts`) registered as a
+test-only instance in the fixture config — no production code, no real model.
+
+**Blocked:** the branch worktree (`~/workspace/sanremes-qa-prompt-test`)
+failed an execution-risk check — its files can run code during ordinary
+processing, so nothing inside it may be run, built, tested, or pointed at
+until the user explicitly says to go ahead. The branch exists at `80b6bab1`
+with no new commits; nothing has been pushed from it.
+
+The harness side is done and verified: `qa/run-prompt-test.sh` runs the spec
+when the checkout has it, and exits 3 with an honest "not available" message
+when it does not. `qa/run-all.sh` logs the prompt check as SKIP (never a pass
+or a fail) when the spec is absent. The desktop app's "Run prompt test"
+button surfaces the same message.
