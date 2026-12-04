@@ -66,6 +66,11 @@ User order (2026-12-04 21:31 IST): "Please do a playwright test on SanRemes qa g
 - Built with `npx electron-builder --win portable` in `desktop/`.
 - GitHub release `v0.1.1` with `SanRemes QA + Growth 0.1.1.exe` attached;
   download URL verified 200. README Download section updated to v0.1.1.
+- Commits: `62b3ef3` (fix + bump + run logs), `8a319e2` (README link).
+- Release: https://github.com/SanthoshKumar020/sanremes-qa-growth/releases/tag/v0.1.1
+  (exe 93,263,920 B, HTTP 200 verified).
+- Direct link (Muse storage, expires 2026-12-06 16:24 UTC):
+  https://muse.ai/files/1374111102445956/1175566331700316/vxbi55mchxbpl6m91oumpeh7/SanRemes_QA___Growth_0.1.1.exe
 
 ## Still laptop-only (cannot verify on this VM)
 
