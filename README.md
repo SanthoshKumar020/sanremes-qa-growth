@@ -12,6 +12,12 @@ sharing one brain but with separate safety rules:
 
 **Everything marketing posts links to https://sanremes-website.vercel.app/ — never to the GitHub repo.**
 
+## Download (Windows)
+
+**[SanRemes QA + Growth 0.1.0.exe](https://github.com/SanthoshKumar020/sanremes-qa-growth/releases/download/v0.1.0/SanRemes.QA.+.Growth.0.1.0.exe)** (89 MB, portable — no install, just download and run).
+
+Unsigned, so Windows SmartScreen will ask: click **More info → Run anyway**. Needs Git Bash and `ffmpeg` on PATH, plus the SanRemes checkout it tests (see `desktop/README.md`).
+
 ## What this repo reuses (it does not rebuild)
 
 SanRemes v0.1.37 already ships the pieces. This repo is the **harness** that runs
@@ -80,8 +86,9 @@ from the backlog.
 one window with QA runs, Marketing queue, Improvements, and Settings. It runs
 the `qa/` scripts, records the screen while tests run (clips land in
 `marketing/raw/` as proof footage), and approves/rejects queue entries (the
-queue checker still has to pass before anything posts). Windows installer
-(`dist:win`, NSIS) is built on the laptop; it cannot be produced on a Linux VM
+queue checker still has to pass before anything posts). Windows portable exe
+is built on this VM (`npx electron-builder --win portable`); the NSIS installer
+(`dist:win`) is still built on the laptop — it cannot be produced on a Linux VM
 (no wine).
 
 **Growth mode.** [`marketing/PIPELINE.md`](marketing/PIPELINE.md) is the pipeline:
@@ -123,7 +130,8 @@ Job Bot core stays free. Never "free forever".
 - The command-prompt auto-open cause is diagnosed from code, not confirmed on
   his install (runbook 01).
 - The desktop app's Windows NSIS installer cannot be built on a Linux VM
-  (no wine) — laptop-only. On this VM the app only runs with
+  (no wine) — laptop-only; the portable exe CAN be built here (v0.1.0, see
+  Download above). On this VM the app only runs with
   `electron --no-sandbox .` (root); that flag is not needed on his laptop.
 
 ## License
