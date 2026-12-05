@@ -14,7 +14,7 @@ sharing one brain but with separate safety rules:
 
 ## Download (Windows)
 
-**[SanRemes QA + Growth 0.1.1.exe](https://github.com/SanthoshKumar020/sanremes-qa-growth/releases/download/v0.1.1/SanRemes.QA.+.Growth.0.1.1.exe)** (89 MB, portable — no install, just download and run).
+**[SanRemes QA + Growth 0.1.2.exe](https://github.com/SanthoshKumar020/sanremes-qa-growth/releases/download/v0.1.2/SanRemes.QA.+.Growth.0.1.2.exe)** (89 MB, portable — no install, just download and run).
 
 Unsigned, so Windows SmartScreen will ask: click **More info → Run anyway**. Needs Git Bash and `ffmpeg` on PATH, plus the SanRemes checkout it tests (see `desktop/README.md`).
 
