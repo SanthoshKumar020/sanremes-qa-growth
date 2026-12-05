@@ -8,10 +8,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseImprovements, parseLoopSteps, parseQAOutput, parseRunRecord, renderRunRecord } from "./lib";
 import type {
-  AppState, ImproveItem, ImproveRun, LoopStep, QAResult, QueueCheckResult,
+  AppState, DepCheck, ImproveItem, ImproveRun, LoopStep, QAResult, QueueCheckResult,
   QueuePost, Settings,
 } from "./api";
 
+// Headless smoke tests point userData at a scratch folder so a fresh
+// first run (no settings.json) can be simulated without touching the
+// developer's real settings. Must run before app.whenReady().
+if (process.env.QA_GROWTH_USER_DATA) {
+  app.setPath("userData", process.env.QA_GROWTH_USER_DATA);
+}
 const isWin = process.platform === "win32";
 const isLinux = process.platform === "linux";
 const DEFAULT_SANREMES_DIR = path.join(
@@ -86,6 +92,75 @@ function commandExists(cmd: string): boolean {
   }
 }
 
+// Injectable dialog wrapper: the real dialog in production, stubbed by the
+// headless smoke test so the folder pickers can be driven end to end.
+const dialogImpl = {
+  showOpenDialog: (opts: Electron.OpenDialogOptions) => dialog.showOpenDialog(mainWindow!, opts),
+  showMessageBox: (opts: Electron.MessageBoxOptions) => dialog.showMessageBox(mainWindow!, opts),
+};
+
+const CLONE_URL =
+  process.env.QA_GROWTH_CLONE_URL ?? "https://github.com/SanthoshKumar020/sanremes-qa-growth";
+
+function defaultCloneParent(): string {
+  return process.env.HOME ?? process.env.USERPROFILE ?? "";
+}
+
+/** Plain-language dependency checks (git, bash, node, ffmpeg; Xvfb on Linux).
+ *  Shown at boot so a missing tool is a visible fact with an install hint,
+ *  not a mysterious failure when a run button is pressed. */
+function checkDeps(): DepCheck[] {
+  const git = commandExists("git");
+  const bash = commandExists("bash");
+  const node = commandExists("node");
+  const ffmpeg = commandExists("ffmpeg");
+  const deps: DepCheck[] = [
+    {
+      name: "git", ok: git,
+      detail: git ? "found on PATH" : "not on PATH",
+      installHint: isWin ? "winget install Git.Git" : "install git",
+      unlocks: "Clone the repo in-app",
+    },
+    {
+      name: "bash", ok: bash,
+      detail: bash ? "found on PATH" : "not on PATH",
+      installHint: isWin ? "install Git for Windows (Git Bash) — winget install Git.Git" : "install bash",
+      unlocks: "Run full QA / Run prompt test",
+    },
+    {
+      name: "node", ok: node,
+      detail: node ? "found on PATH" : "not on PATH",
+      installHint: isWin ? "winget install OpenJS.NodeJS.LTS" : "install Node.js 20+",
+      unlocks: "Marketing queue check",
+    },
+    {
+      name: "ffmpeg", ok: ffmpeg,
+      detail: ffmpeg ? "found on PATH" : "not on PATH",
+      installHint: isWin ? "winget install ffmpeg" : "install ffmpeg",
+      unlocks: "Record test run (screen capture)",
+    },
+  ];
+  if (isLinux) {
+    const xvfb = commandExists("Xvfb");
+    deps.push({
+      name: "Xvfb", ok: xvfb,
+      detail: xvfb ? "found on PATH" : "not installed",
+      installHint: "apt install xvfb",
+      unlocks: "Record test run on Linux (capture display)",
+    });
+  }
+  return deps;
+}
+
+/** A folder counts as a SanRemes checkout when it has the app entry point. */
+function looksLikeSanremesCheckout(dir: string): boolean {
+  return (
+    fs.existsSync(path.join(dir, "package.json")) &&
+    (fs.existsSync(path.join(dir, "server", "index.ts")) ||
+      fs.existsSync(path.join(dir, "server", "index.js")))
+  );
+}
+
 // ---------------------------------------------------------------------------
 // State readers (queue, results log, improvements, runs, recordings)
 // ---------------------------------------------------------------------------
@@ -107,6 +182,12 @@ function writeQueue(repoRoot: string, posts: QueuePost[]): void {
 }
 
 function runQueueCheck(repoRoot: string): Promise<QueueCheckResult> {
+  if (!commandExists("node")) {
+    return Promise.resolve({
+      pass: false,
+      output: "node is not on PATH — install Node.js 20+ to run the queue check (Windows: winget install OpenJS.NodeJS.LTS).",
+    });
+  }
   return new Promise((resolve) => {
     // The system node, NOT process.execPath: inside Electron that is the
     // Electron binary, which cannot run a .mjs script.
@@ -192,7 +273,15 @@ async function getState(): Promise<AppState> {
       "sanremes-qa-growth repo not found. Clone it (or set QA_GROWTH_ROOT), or use Settings → Choose repo folder."
     );
   }
-  const queue = readQueue(repoRoot);
+  // A corrupt queue.json must not kill the whole dashboard — the queue
+  // section shows the error instead and everything else still loads.
+  let queue: QueuePost[] = [];
+  let queueError: string | null = null;
+  try {
+    queue = readQueue(repoRoot);
+  } catch (e) {
+    queueError = `Could not read marketing/queue.json: ${e instanceof Error ? e.message : String(e)}`;
+  }
   return {
     repoRoot,
     sanremesDir: settings.sanremesDir ?? process.env.SANREMES_DIR ?? DEFAULT_SANREMES_DIR,
@@ -200,7 +289,9 @@ async function getState(): Promise<AppState> {
     ffmpeg: commandExists("ffmpeg"),
     xvfb: commandExists("Xvfb"),
     recordSupported: recordSupported(),
+    deps: checkDeps(),
     queue,
+    queueError,
     queueCheck: await runQueueCheck(repoRoot),
     resultsLog: readResultsLog(repoRoot),
     improvements: readImprovements(repoRoot),
@@ -348,6 +439,20 @@ async function runQA(
   const scriptPath = path.join(repoRoot, "qa", script);
   const sanremesDir = settings.sanremesDir ?? process.env.SANREMES_DIR ?? DEFAULT_SANREMES_DIR;
 
+  if (!commandExists("bash")) {
+    // The QA scripts are bash; without it the run cannot start at all.
+    // Say so plainly instead of a spawn error.
+    const why = isWin
+      ? "bash is not on PATH — install Git for Windows (Git Bash): winget install Git.Git — then restart the app."
+      : "bash is not on PATH — install bash, then restart the app.";
+    return {
+      kind, runId, code: null, status: "error", checks: [],
+      verdict: `Cannot run: ${why}`,
+      output: `Cannot run ${script}: ${why}\n`,
+      logFile: null, recording: null, recordingError: null,
+    };
+  }
+
   let recording: string | null = null;
   let recordingError: string | null = null;
   let recorder: Recorder | null = null;
@@ -489,6 +594,82 @@ function saveImproveRun(
   return parseRunRecord(file, text);
 }
 
+// ---------------------------------------------------------------------------
+// Repo setup: clone + SanRemes picker (the first-run path)
+// ---------------------------------------------------------------------------
+
+function emitCloneProgress(text: string): void {
+  mainWindow?.webContents.send("qa:clone-progress", { text });
+}
+
+/** Clone the qa-growth repo into <parent>/sanremes-qa-growth.
+ *  Throws with a plain-language reason when git is missing, the target
+ *  already exists as something else, or the clone fails. On success the
+ *  folder is saved as the repo root and the loaded state is returned. */
+async function cloneRepo(parentDir?: string): Promise<AppState> {
+  if (!commandExists("git")) {
+    throw new Error(
+      isWin
+        ? "git is not on PATH — install Git for Windows first: winget install Git.Git — then restart the app and try Clone again."
+        : "git is not on PATH — install git, then try Clone again."
+    );
+  }
+  const parent = parentDir || defaultCloneParent();
+  if (!parent) throw new Error("No folder to clone into — pick a folder first.");
+  const target = path.join(parent, "sanremes-qa-growth");
+  if (fs.existsSync(target)) {
+    if (hasRepoLayout(target)) {
+      // Already there — adopt it instead of failing.
+      const settings = { ...loadSettings(), repoRoot: target };
+      saveSettingsFile(settings);
+      emitCloneProgress("Repo already present — using it.");
+      return getState();
+    }
+    throw new Error(
+      `${target} already exists and is not a sanremes-qa-growth checkout. Pick a different folder, or delete/rename it first.`
+    );
+  }
+  fs.mkdirSync(parent, { recursive: true });
+  emitCloneProgress(`Cloning ${CLONE_URL} …`);
+  const code: number | null = await new Promise((resolve) => {
+    const child = spawn("git", ["clone", CLONE_URL, target], { stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout?.on("data", (d: Buffer) => emitCloneProgress(d.toString().trim()));
+    child.stderr?.on("data", (d: Buffer) => emitCloneProgress(d.toString().trim()));
+    child.once("close", resolve);
+    child.once("error", () => resolve(null));
+  });
+  if (code !== 0) {
+    throw new Error(`git clone failed (exit ${code ?? "?"}) — check the network and that ${CLONE_URL} is reachable, then try again.`);
+  }
+  if (!hasRepoLayout(target)) {
+    throw new Error("Clone finished but the folder does not look like sanremes-qa-growth (missing qa/run-all.sh, marketing/queue.json, improve/improvements.md).");
+  }
+  const settings = { ...loadSettings(), repoRoot: target };
+  saveSettingsFile(settings);
+  emitCloneProgress("Clone complete — loading state.");
+  return getState();
+}
+
+async function pickSanremesDir(): Promise<string | null> {
+  if (!mainWindow) return null;
+  const picked = await dialogImpl.showOpenDialog({
+    properties: ["openDirectory"],
+    title: "Choose the SanRemes checkout folder",
+  });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  const dir = picked.filePaths[0];
+  if (!looksLikeSanremesCheckout(dir)) {
+    await dialogImpl.showMessageBox({
+      type: "error",
+      message: "That folder does not look like a SanRemes checkout (needs package.json and server/index.ts). Pick the folder that contains the SanRemes app.",
+    });
+    return null;
+  }
+  const settings = { ...loadSettings(), sanremesDir: dir };
+  saveSettingsFile(settings);
+  return dir;
+}
+
 function registerIpc(): void {
   ipcMain.handle("qa:get-state", async () => getState());
 
@@ -547,21 +728,34 @@ function registerIpc(): void {
     return saveImproveRun(repoRoot, run);
   });
 
+  ipcMain.handle("qa:get-deps", async () => checkDeps());
+
+  ipcMain.handle("qa:get-settings", async () => loadSettings());
+
+  // Saving settings must work even when the repo is still missing — the
+  // old version returned getState() here, so saving just the SanRemes path
+  // on a fresh install reported "Save failed".
   ipcMain.handle("qa:save-settings", async (_e, patch: Settings) => {
     const settings = { ...loadSettings(), ...patch };
     saveSettingsFile(settings);
-    return getState();
+    let state: AppState | null = null;
+    try {
+      state = await getState();
+    } catch {
+      state = null; // repo still not found — settings are saved anyway
+    }
+    return { settings, state };
   });
 
   ipcMain.handle("qa:pick-repo-root", async () => {
     if (!mainWindow) return null;
-    const picked = await dialog.showOpenDialog(mainWindow, {
+    const picked = await dialogImpl.showOpenDialog({
       properties: ["openDirectory"],
       title: "Choose the sanremes-qa-growth repo folder",
     });
     if (picked.canceled || !picked.filePaths[0]) return null;
     if (!hasRepoLayout(picked.filePaths[0])) {
-      await dialog.showMessageBox(mainWindow, {
+      await dialogImpl.showMessageBox({
         type: "error",
         message: "That folder is not a sanremes-qa-growth checkout (needs qa/run-all.sh, marketing/queue.json, improve/improvements.md).",
       });
@@ -570,6 +764,20 @@ function registerIpc(): void {
     const settings = { ...loadSettings(), repoRoot: picked.filePaths[0] };
     saveSettingsFile(settings);
     return getState();
+  });
+
+  ipcMain.handle("qa:pick-sanremes-dir", async () => pickSanremesDir());
+
+  ipcMain.handle("qa:clone-repo", async (_e, parentDir?: string) => cloneRepo(parentDir));
+
+  ipcMain.handle("qa:pick-clone-parent", async () => {
+    if (!mainWindow) return null;
+    const picked = await dialogImpl.showOpenDialog({
+      properties: ["openDirectory", "createDirectory"],
+      title: "Choose where to clone sanremes-qa-growth",
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    return picked.filePaths[0];
   });
 }
 
@@ -590,14 +798,33 @@ async function smoke(): Promise<number> {
       await app.whenReady();
       createWindow();
       await new Promise((r) => setTimeout(r, 2500));
-      const state = await getState();
       const dom = await mainWindow?.webContents.executeJavaScript(
         `({ title: document.title,
+            setupVisible: !document.getElementById('setup-panel')?.hidden,
+            depRows: document.querySelectorAll('[data-dep-row]').length,
+            cloneBtnEnabled: !document.getElementById('btn-clone')?.disabled,
+            pickBtnEnabled: !document.getElementById('btn-pick-repo-setup')?.disabled,
             sections: [...document.querySelectorAll('section[data-section]')].map(s => s.dataset.section),
             queueRows: document.querySelectorAll('[data-queue-row]').length,
             improveRows: document.querySelectorAll('[data-improve-row]').length,
             logText: (document.querySelector('#qa-log')?.textContent ?? '').length })`
       );
+      let state: AppState | null = null;
+      let stateError: string | null = null;
+      try {
+        state = await getState();
+      } catch (e) {
+        stateError = e instanceof Error ? e.message : String(e);
+      }
+      if (!state) {
+        // Fresh first run: the setup panel (not a dead dashboard) must be
+        // on screen with working Clone / Choose-folder actions.
+        out({
+          mode, ok: true, setup: true, dom, stateError,
+          deps: checkDeps().map((d) => ({ name: d.name, ok: d.ok })),
+        });
+        return 0;
+      }
       out({
         mode, ok: true, dom,
         repoRoot: state.repoRoot, sanremesDir: state.sanremesDir,
@@ -605,6 +832,83 @@ async function smoke(): Promise<number> {
         improvements: state.improvements.map((i) => ({ id: i.id, status: i.status })),
         loopSteps: state.loopSteps.map((s) => s.n),
         recordSupported: state.recordSupported, ffmpeg: state.ffmpeg, xvfb: state.xvfb,
+      });
+      return 0;
+    }
+    if (mode === "setup") {
+      // Full first-run flow, driven through the real preload bridge:
+      // fresh settings -> setup panel -> save-settings without a repo ->
+      // pick repo folder -> pick SanRemes checkout -> reset -> clone.
+      // Env: QA_GROWTH_USER_DATA (clean), QA_GROWTH_SETUP_REPO (scratch
+      // repo copy to pick/clone from), QA_GROWTH_SETUP_SANREMES (fake
+      // SanRemes checkout dir), QA_GROWTH_CLONE_URL (file:// repo URL).
+      const setupRepo = process.env.QA_GROWTH_SETUP_REPO ?? "";
+      const setupSanremes = process.env.QA_GROWTH_SETUP_SANREMES ?? "";
+      if (!setupRepo || !setupSanremes) {
+        throw new Error("setup smoke needs QA_GROWTH_SETUP_REPO and QA_GROWTH_SETUP_SANREMES");
+      }
+      await app.whenReady();
+      createWindow();
+      await new Promise((r) => setTimeout(r, 2500));
+      const dom = async (): Promise<Record<string, unknown>> =>
+        (await mainWindow?.webContents.executeJavaScript(
+          `({ setupVisible: !document.getElementById('setup-panel')?.hidden,
+              depRows: document.querySelectorAll('[data-dep-row]').length,
+              envLine: document.getElementById('env-line')?.textContent ?? '',
+              sections: [...document.querySelectorAll('section[data-section]')].map(s => s.dataset.section),
+              queueRows: document.querySelectorAll('[data-queue-row]').length })`
+        )) as Record<string, unknown>;
+      const waitFor = async (pred: () => Promise<boolean>, label: string, timeoutMs = 30000): Promise<void> => {
+        const deadline = Date.now() + timeoutMs;
+        for (;;) {
+          if (await pred()) return;
+          if (Date.now() > deadline) throw new Error(`setup smoke timed out waiting for: ${label}`);
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      };
+      const first = await dom();
+      if (!first.setupVisible) throw new Error("setup panel not visible on a fresh first run");
+      if ((first.depRows as number) < 4) throw new Error(`expected >=4 dep rows, got ${first.depRows}`);
+      // 1. Saving settings must work with no repo present.
+      const savedNoRepo = await mainWindow?.webContents.executeJavaScript(
+        `window.qaGrowth.saveSettings({ sanremesDir: ${JSON.stringify(setupSanremes)} })`
+      ) as { settings: Settings; state: AppState | null };
+      if (savedNoRepo.state !== null) throw new Error("save-settings without a repo should return state: null");
+      if (loadSettings().sanremesDir !== setupSanremes) throw new Error("sanremesDir was not persisted");
+      // 2. Pick the repo folder (dialog stubbed) — dashboard must render.
+      dialogImpl.showOpenDialog = (async () => ({
+        canceled: false, filePaths: [setupRepo],
+      })) as typeof dialogImpl.showOpenDialog;
+      await mainWindow?.webContents.executeJavaScript(
+        `document.getElementById('btn-pick-repo-setup').click()`
+      );
+      await waitFor(async () => !((await dom()).setupVisible as boolean), "dashboard after repo pick");
+      const afterPick = await dom();
+      if (((afterPick.queueRows as number) ?? 0) < 1) throw new Error("queue did not render after repo pick");
+      // 3. Pick the SanRemes checkout (dialog stubbed) — must save.
+      dialogImpl.showOpenDialog = (async () => ({
+        canceled: false, filePaths: [setupSanremes],
+      })) as typeof dialogImpl.showOpenDialog;
+      await mainWindow?.webContents.executeJavaScript(
+        `document.getElementById('btn-pick-sanremes').click()`
+      );
+      await waitFor(async () => loadSettings().sanremesDir === setupSanremes, "sanremesDir saved after pick");
+      // 4. Reset to a fresh state, then Clone from the local file:// URL.
+      try { fs.unlinkSync(settingsPath()); } catch { /* already gone */ }
+      await mainWindow?.webContents.reload();
+      await new Promise((r) => setTimeout(r, 2500));
+      const reset = await dom();
+      if (!reset.setupVisible) throw new Error("setup panel not visible again after settings reset");
+      await mainWindow?.webContents.executeJavaScript(
+        `document.getElementById('btn-clone').click()`
+      );
+      await waitFor(async () => !((await dom()).setupVisible as boolean), "dashboard after clone", 60000);
+      const clonedRoot = path.join(defaultCloneParent(), "sanremes-qa-growth");
+      if (!hasRepoLayout(clonedRoot)) throw new Error(`cloned folder ${clonedRoot} has no repo layout`);
+      const afterClone = await dom();
+      out({
+        mode, ok: true, first, afterPick, afterClone,
+        clonedRoot, sanremesDir: loadSettings().sanremesDir,
       });
       return 0;
     }
@@ -653,7 +957,7 @@ async function smoke(): Promise<number> {
       return 0;
     }
     // eslint-disable-next-line no-console
-    console.error(`Unknown QA_GROWTH_SMOKE mode: ${mode} (ui|prompt|qa|queue)`);
+    console.error(`Unknown QA_GROWTH_SMOKE mode: ${mode} (ui|prompt|qa|queue|improve|setup)`);
     return 2;
   } catch (e) {
     out({ mode, ok: false, error: e instanceof Error ? e.message : String(e) });

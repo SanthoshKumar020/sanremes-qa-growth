@@ -126,12 +126,24 @@ Laptop-only (never verified on this VM):
 
 ```sh
 QA_GROWTH_SMOKE=ui xvfb-run -a pnpm start      # window renders, sections present
-QA_GROWTH_SMOKE=prompt pnpm start              # prompt test, exit-3 path
-QA_GROWTH_SMOKE=qa pnpm start                  # full QA run (~3 min)
+QA_GROWTH_SMOKE=prompt xvfb-run -a pnpm start  # prompt test, exit-3 path
+QA_GROWTH_SMOKE=qa xvfb-run -a pnpm start      # full QA run (~10–20 min on this VM)
 QA_GROWTH_SMOKE=qa QA_GROWTH_SMOKE_RECORD=1 xvfb-run -a pnpm start  # full QA + recording
-QA_GROWTH_SMOKE=queue QA_GROWTH_ROOT=/tmp/copy-of-repo pnpm start   # approve/reject write-back
-QA_GROWTH_SMOKE=improve QA_GROWTH_ROOT=/tmp/copy-of-repo pnpm start # save a run record to improve/runs/
+QA_GROWTH_SMOKE=queue QA_GROWTH_ROOT=/tmp/copy-of-repo xvfb-run -a pnpm start   # approve/reject write-back
+QA_GROWTH_SMOKE=improve QA_GROWTH_ROOT=/tmp/copy-of-repo xvfb-run -a pnpm start # save a run record to improve/runs/
+# setup = the fresh first-run flow (no repo found): setup panel, save-without-repo,
+# pick repo folder, pick SanRemes checkout, reset, clone. Needs a scratch HOME
+# (no repo in any default spot), a clean QA_GROWTH_USER_DATA, and:
+QA_GROWTH_SMOKE=setup QA_GROWTH_SETUP_REPO=/tmp/copy-of-repo \
+  QA_GROWTH_SETUP_SANREMES=/tmp/fake-sanremes \
+  QA_GROWTH_CLONE_URL=file:///tmp/copy-of-repo \
+  HOME=/tmp/scratch-home QA_GROWTH_USER_DATA=/tmp/scratch-userdata \
+  xvfb-run -a node scripts/start.cjs
 ```
+
+All modes need `xvfb-run` on a headless Linux VM — Electron needs a display
+even for modes that never open a window. `ui` with no repo anywhere checks the
+setup panel instead of the dashboard (see the `setup` mode for the full flow).
 
 Each prints one `SMOKE_RESULT {...}` JSON line to stdout and exits. Point
 `QA_GROWTH_ROOT` at a scratch copy of the repo for the queue test so the

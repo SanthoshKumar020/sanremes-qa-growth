@@ -49,7 +49,7 @@
   .checklist li { padding: 3px 0; }
   footer { padding: 0 20px 20px; max-width: 1180px; margin: 0 auto; }
   footer section { margin-bottom: 0; }
-  .settings-grid { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  .settings-grid { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; }
   .settings-grid input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid #c4ccd6; border-radius: 6px; font-size: 13px; }
   .settings-grid label { display: block; font-size: 12px; color: #5b6b80; margin-bottom: 3px; }
 </style>
@@ -60,6 +60,21 @@
   <p id="env-line">Loading…</p>
 </header>
 <main>
+  <section data-section="setup" id="setup-panel" hidden>
+    <h2>First run — set up the app</h2>
+    <p class="sub">The app shells out to the <code>sanremes-qa-growth</code> repo, which is <b>not</b> bundled with it. Clone it below, or point the app at an existing checkout. Nothing else on this page works until the repo is found.</p>
+    <p id="setup-error" class="error-box" style="display:none"></p>
+    <div class="row">
+      <button id="btn-clone" class="primary">Clone the repo</button>
+      <button id="btn-clone-parent">Clone into a different folder…</button>
+      <button id="btn-pick-repo-setup">Choose repo folder…</button>
+    </div>
+    <p id="clone-status" class="muted"></p>
+    <h3 style="margin:12px 0 4px;font-size:14px">System checks</h3>
+    <div id="dep-list"></div>
+    <p class="muted">After the repo is found the dashboard appears below. The SanRemes checkout is set in Settings at the bottom — it can wait until the repo is ready.</p>
+  </section>
+
   <section data-section="qa">
     <h2>1 · QA runs <span id="qa-status" class="badge idle">idle</span></h2>
     <p class="sub">Runs the existing <code>qa/</code> scripts against the SanRemes checkout. Output streams live; nothing here edits SanRemes.</p>
@@ -82,6 +97,7 @@
     <h2>2 · Marketing queue</h2>
     <p class="sub">Approve or reject queued posts. Nothing posts from this app — posting stays a logged-in-browser action (see <code>marketing/PIPELINE.md</code>). Nothing posts unless the queue check passes.</p>
     <div id="queue-check-banner"></div>
+    <div id="queue-error"></div>
     <div class="row" style="margin-bottom:8px">
       <button id="btn-queue-check">Re-run queue check</button>
       <span id="queue-check-line" class="muted"></span>
@@ -115,10 +131,12 @@
     <h2>Settings</h2>
     <p class="sub">Paths the app shells out to. The repo is <b>not</b> bundled with the app — on the laptop, clone <code>sanremes-qa-growth</code> and point the app at it.</p>
     <div class="settings-grid">
-      <div><label>sanremes-qa-growth repo folder</label><input type="text" id="set-repo" readonly></div>
-      <div><label>SanRemes checkout (SANREMES_DIR)</label><input type="text" id="set-sanremes"></div>
+      <div><label>sanremes-qa-growth repo folder</label><input type="text" id="set-repo" placeholder="/path/to/sanremes-qa-growth"></div>
       <button id="btn-pick-repo">Choose repo folder…</button>
+      <div><label>SanRemes checkout (SANREMES_DIR)</label><input type="text" id="set-sanremes" placeholder="/path/to/SanRemes"></div>
+      <button id="btn-pick-sanremes">Choose SanRemes checkout…</button>
     </div>
+    <p id="dep-summary" class="muted"></p>
     <div class="row" style="margin-top:10px">
       <button id="btn-save-settings" class="primary">Save settings</button>
       <span id="settings-msg" class="muted"></span>

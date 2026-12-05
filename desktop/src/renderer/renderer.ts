@@ -23,15 +23,27 @@ interface ImproveRun {
   branch: string; verification: string; notes: string;
   checklist: { step: string; done: boolean }[];
 }
+interface DepCheck {
+  name: string; ok: boolean; detail: string;
+  installHint: string; unlocks: string;
+}
 interface AppState {
   repoRoot: string; sanremesDir: string; platform: string;
   ffmpeg: boolean; xvfb: boolean; recordSupported: string | null;
-  queue: QueuePost[]; queueCheck: { pass: boolean; output: string };
+  deps: DepCheck[];
+  queue: QueuePost[]; queueError: string | null;
+  queueCheck: { pass: boolean; output: string };
   resultsLog: string; improvements: ImproveItem[]; loopSteps: LoopStep[];
   runs: ImproveRun[]; recordings: string[];
 }
+interface SaveSettingsResult {
+  settings: { repoRoot?: string; sanremesDir?: string };
+  state: AppState | null;
+}
 interface QAGrowthAPI {
   getState: () => Promise<AppState>;
+  getDeps: () => Promise<DepCheck[]>;
+  getSettings: () => Promise<{ repoRoot?: string; sanremesDir?: string }>;
   runQA: (kind: "full" | "prompt", record: boolean) => Promise<{ runId: string } | { error: string }>;
   cancelQA: (runId: string) => Promise<boolean>;
   queueApprove: (index: number) => Promise<QueuePost[]>;
@@ -39,8 +51,12 @@ interface QAGrowthAPI {
   refreshQueueCheck: () => Promise<{ pass: boolean; output: string }>;
   getResultsLog: () => Promise<string>;
   saveImproveRun: (run: { item: number; branch: string; verification: string; notes: string; checklist: { step: string; done: boolean }[] }) => Promise<ImproveRun>;
-  saveSettings: (s: { sanremesDir?: string }) => Promise<AppState>;
+  saveSettings: (s: { repoRoot?: string; sanremesDir?: string }) => Promise<SaveSettingsResult>;
   pickRepoRoot: () => Promise<AppState | null>;
+  pickSanremesDir: () => Promise<string | null>;
+  cloneRepo: (parentDir?: string) => Promise<AppState>;
+  pickCloneParent: () => Promise<string | null>;
+  onCloneProgress: (cb: (ev: { text: string }) => void) => () => void;
   onQAOutput: (cb: (ev: { runId: string; text: string }) => void) => () => void;
   onQADone: (cb: (r: QAResult) => void) => () => void;
 }
@@ -116,7 +132,13 @@ function renderVerdict(result: QAResult): void {
 async function startRun(kind: "full" | "prompt"): Promise<void> {
   const record = ($("record-toggle") as HTMLInputElement).checked;
   $("qa-warn").innerHTML = "";
-  const res = await api.runQA(kind, record);
+  let res: { runId: string } | { error: string };
+  try {
+    res = await api.runQA(kind, record);
+  } catch (e) {
+    $("qa-warn").innerHTML = `<div class="error-box">${esc(e instanceof Error ? e.message : String(e))}</div>`;
+    return;
+  }
   if ("error" in res) {
     $("qa-warn").innerHTML = `<div class="error-box">${esc(res.error)}</div>`;
     return;
@@ -150,6 +172,11 @@ api.onQADone((result) => {
   renderChecks(result.checks);
   renderVerdict(result);
   void refreshStateQuiet();
+});
+
+api.onCloneProgress((ev) => {
+  const el = document.getElementById("clone-status");
+  if (el) el.textContent = ev.text;
 });
 
 async function refreshStateQuiet(): Promise<void> {
@@ -292,67 +319,216 @@ function renderImproveDetail(steps: LoopStep[]): void {
 }
 
 // ---------------------------------------------------------------------------
-// Boot
+// Setup panel + dashboard
 // ---------------------------------------------------------------------------
 
-async function boot(): Promise<void> {
-  try {
-    state = await api.getState();
-  } catch (e) {
-    $("env-line").textContent = `Could not load state: ${e instanceof Error ? e.message : String(e)}`;
-    $("qa-warn").innerHTML = `<div class="error-box">${esc(e instanceof Error ? e.message : String(e))}</div>`;
-    return;
-  }
+function renderDeps(deps: DepCheck[], container: HTMLElement): void {
+  container.innerHTML = deps
+    .map((d) => {
+      const mark = d.ok ? "✓" : "✗";
+      const cls = d.ok ? "pass" : "fail";
+      const hint = d.ok ? "" : ` — install: <code>${esc(d.installHint)}</code>`;
+      return `<div data-dep-row="${esc(d.name)}" style="padding:3px 0"><span class="badge ${cls}">${mark} ${esc(d.name)}</span> ${esc(d.detail)} · unlocks ${esc(d.unlocks)}${hint}</div>`;
+    })
+    .join("");
+}
+
+function dashboardSections(): HTMLElement[] {
+  return ["qa", "marketing", "improvements"].map(
+    (name) => document.querySelector(`section[data-section="${name}"]`) as HTMLElement
+  );
+}
+
+function showSetup(deps: DepCheck[], errorText: string): void {
+  dashboardSections().forEach((s) => { s.hidden = true; });
+  const panel = $("setup-panel");
+  panel.hidden = false;
+  const err = $("setup-error");
+  err.style.display = "";
+  err.textContent = errorText;
+  renderDeps(deps, $("dep-list"));
+  $("env-line").textContent = "Setup needed — the sanremes-qa-growth repo was not found.";
+}
+
+function renderDashboard(s: AppState): void {
+  state = s;
   $("env-line").innerHTML =
-    `Repo: <code>${esc(state.repoRoot)}</code> · SanRemes checkout: <code>${esc(state.sanremesDir)}</code> · ` +
-    `Platform: ${esc(state.platform)} · ffmpeg: ${state.ffmpeg ? "yes" : "no"} · Xvfb: ${state.xvfb ? "yes" : "no"}`;
-  ($("set-repo") as HTMLInputElement).value = state.repoRoot;
-  ($("set-sanremes") as HTMLInputElement).value = state.sanremesDir;
+    `Repo: <code>${esc(s.repoRoot)}</code> · SanRemes checkout: <code>${esc(s.sanremesDir)}</code> · ` +
+    `Platform: ${esc(s.platform)} · ffmpeg: ${s.ffmpeg ? "yes" : "no"} · Xvfb: ${s.xvfb ? "yes" : "no"}`;
+  ($("set-repo") as HTMLInputElement).value = s.repoRoot;
+  ($("set-sanremes") as HTMLInputElement).value = s.sanremesDir;
+
+  const deps = s.deps;
+  const missing = deps.filter((d) => !d.ok);
+  $("dep-summary").textContent = deps.length
+    ? `System checks: ${deps.map((d) => `${d.name} ${d.ok ? "✓" : "✗"}`).join(" · ")}${missing.length ? ` — missing: ${missing.map((d) => d.name).join(", ")}` : ""}`
+    : "";
+  const bash = deps.find((d) => d.name === "bash");
+  const node = deps.find((d) => d.name === "node");
+  const bashOk = bash ? bash.ok : true;
+  const nodeOk = node ? node.ok : true;
+  ($("btn-full") as HTMLButtonElement).disabled = !bashOk;
+  ($("btn-prompt") as HTMLButtonElement).disabled = !bashOk;
+  ($("btn-queue-check") as HTMLButtonElement).disabled = !nodeOk;
+  if (!bashOk) {
+    $("qa-warn").innerHTML = `<div class="warn">QA runs need bash on PATH. ${esc(bash?.installHint ?? "")}</div>`;
+  }
+  if (!nodeOk) {
+    $("queue-check-line").textContent = `Queue check needs node on PATH. ${node?.installHint ?? ""}`;
+  }
 
   const recordNote = $("record-note");
   const toggle = $("record-toggle") as HTMLInputElement;
-  if (state.recordSupported === null) {
-    recordNote.textContent = state.platform === "win32"
+  if (s.recordSupported === null) {
+    recordNote.textContent = s.platform === "win32"
       ? "Windows: ffmpeg gdigrab captures the desktop."
       : "Linux: captures the Xvfb display the QA run uses (:77–:81).";
+    toggle.disabled = false;
   } else {
-    recordNote.textContent = `Recording unavailable: ${state.recordSupported}`;
+    recordNote.textContent = `Recording unavailable: ${s.recordSupported}`;
     toggle.disabled = true;
   }
 
-  $("recordings-list").textContent = state.recordings.length ? state.recordings.join(", ") : "(none yet)";
-  renderQueueCheck(state.queueCheck);
-  renderQueue(state.queue);
-  $("results-log").textContent = state.resultsLog;
-  renderImprovements(state.improvements, state.loopSteps, state.runs);
+  $("recordings-list").textContent = s.recordings.length ? s.recordings.join(", ") : "(none yet)";
+  $("queue-error").innerHTML = s.queueError
+    ? `<div class="error-box">${esc(s.queueError)}</div>`
+    : "";
+  renderQueueCheck(s.queueCheck);
+  renderQueue(s.queue);
+  $("results-log").textContent = s.resultsLog;
+  renderImprovements(s.improvements, s.loopSteps, s.runs);
+}
 
+function showDashboard(s: AppState): void {
+  $("setup-panel").hidden = true;
+  dashboardSections().forEach((x) => { x.hidden = false; });
+  renderDashboard(s);
+}
+
+async function pickRepo(): Promise<void> {
+  $("settings-msg").textContent = "";
+  try {
+    const next = await api.pickRepoRoot();
+    if (next) {
+      $("settings-msg").textContent = "Repo folder updated.";
+      showDashboard(next);
+    }
+  } catch (e) {
+    $("settings-msg").textContent = `Pick failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+async function pickSanremes(): Promise<void> {
+  $("settings-msg").textContent = "";
+  try {
+    const dir = await api.pickSanremesDir();
+    if (dir) {
+      ($("set-sanremes") as HTMLInputElement).value = dir;
+      $("settings-msg").textContent = "SanRemes checkout saved.";
+      if (state) {
+        state.sanremesDir = dir;
+        $("env-line").innerHTML =
+          `Repo: <code>${esc(state.repoRoot)}</code> · SanRemes checkout: <code>${esc(state.sanremesDir)}</code> · ` +
+          `Platform: ${esc(state.platform)} · ffmpeg: ${state.ffmpeg ? "yes" : "no"} · Xvfb: ${state.xvfb ? "yes" : "no"}`;
+      }
+    }
+  } catch (e) {
+    $("settings-msg").textContent = `Pick failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+async function saveSettings(): Promise<void> {
+  const repoRoot = ($("set-repo") as HTMLInputElement).value.trim() || undefined;
+  const sanremesDir = ($("set-sanremes") as HTMLInputElement).value.trim() || undefined;
+  try {
+    const res = await api.saveSettings({ repoRoot, sanremesDir });
+    if (res.state) {
+      $("settings-msg").textContent = "Saved.";
+      showDashboard(res.state);
+    } else {
+      $("settings-msg").textContent = "Saved. Repo still not found — Clone it above or Choose a repo folder.";
+    }
+  } catch (e) {
+    $("settings-msg").textContent = `Save failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+async function doClone(parentDir?: string): Promise<void> {
+  const btn = $("btn-clone") as HTMLButtonElement;
+  const parentBtn = $("btn-clone-parent") as HTMLButtonElement;
+  btn.disabled = true;
+  parentBtn.disabled = true;
+  $("clone-status").textContent = "Cloning…";
+  try {
+    const next = await api.cloneRepo(parentDir);
+    $("clone-status").textContent = "Clone complete.";
+    showDashboard(next);
+  } catch (e) {
+    $("clone-status").textContent = `Clone failed: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    btn.disabled = false;
+    parentBtn.disabled = false;
+  }
+}
+
+async function doCloneParent(): Promise<void> {
+  try {
+    const parent = await api.pickCloneParent();
+    if (parent) await doClone(parent);
+  } catch (e) {
+    $("clone-status").textContent = `Pick failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Boot — wire EVERYTHING first, then load state.
+// The old boot returned early when state failed to load, so on a fresh
+// install no button had a handler at all — the headline bug. Nothing here
+// depends on state being loaded to be clickable.
+// ---------------------------------------------------------------------------
+
+async function boot(): Promise<void> {
   ($("btn-full") as HTMLButtonElement).addEventListener("click", () => void startRun("full"));
   ($("btn-prompt") as HTMLButtonElement).addEventListener("click", () => void startRun("prompt"));
   ($("btn-cancel") as HTMLButtonElement).addEventListener("click", async () => {
     if (currentRunId) await api.cancelQA(currentRunId);
   });
   ($("btn-queue-check") as HTMLButtonElement).addEventListener("click", async () => {
-    renderQueueCheck(await api.refreshQueueCheck());
-  });
-  ($("btn-save-settings") as HTMLButtonElement).addEventListener("click", async () => {
     try {
-      state = await api.saveSettings({ sanremesDir: ($("set-sanremes") as HTMLInputElement).value.trim() || undefined });
-      $("settings-msg").textContent = "Saved.";
-      $("env-line").innerHTML =
-        `Repo: <code>${esc(state.repoRoot)}</code> · SanRemes checkout: <code>${esc(state.sanremesDir)}</code> · ` +
-        `Platform: ${esc(state.platform)} · ffmpeg: ${state.ffmpeg ? "yes" : "no"} · Xvfb: ${state.xvfb ? "yes" : "no"}`;
+      renderQueueCheck(await api.refreshQueueCheck());
     } catch (e) {
-      $("settings-msg").textContent = `Save failed: ${e instanceof Error ? e.message : String(e)}`;
+      $("queue-check-line").textContent = `Queue check failed: ${e instanceof Error ? e.message : String(e)}`;
     }
   });
-  ($("btn-pick-repo") as HTMLButtonElement).addEventListener("click", async () => {
-    const next = await api.pickRepoRoot();
-    if (next) {
-      state = next;
-      $("settings-msg").textContent = "Repo folder updated — reloading state.";
-      await boot();
-    }
-  });
+  ($("btn-save-settings") as HTMLButtonElement).addEventListener("click", () => void saveSettings());
+  ($("btn-pick-repo") as HTMLButtonElement).addEventListener("click", () => void pickRepo());
+  ($("btn-pick-repo-setup") as HTMLButtonElement).addEventListener("click", () => void pickRepo());
+  ($("btn-pick-sanremes") as HTMLButtonElement).addEventListener("click", () => void pickSanremes());
+  ($("btn-clone") as HTMLButtonElement).addEventListener("click", () => void doClone());
+  ($("btn-clone-parent") as HTMLButtonElement).addEventListener("click", () => void doCloneParent());
+
+  // Prefill the settings fields from saved settings even with no repo.
+  try {
+    const saved = await api.getSettings();
+    if (saved.repoRoot) ($("set-repo") as HTMLInputElement).value = saved.repoRoot;
+    if (saved.sanremesDir) ($("set-sanremes") as HTMLInputElement).value = saved.sanremesDir;
+  } catch {
+    /* no saved settings */
+  }
+
+  let deps: DepCheck[] = [];
+  try {
+    deps = await api.getDeps();
+  } catch {
+    deps = [];
+  }
+
+  try {
+    const s = await api.getState();
+    showDashboard(s);
+  } catch (e) {
+    showSetup(deps, e instanceof Error ? e.message : String(e));
+  }
 }
 
 void boot();

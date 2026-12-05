@@ -75,6 +75,22 @@ export interface Settings {
   sanremesDir?: string;
 }
 
+/** One dependency check (git, bash, node, ffmpeg; Xvfb on Linux). */
+export interface DepCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+  installHint: string;
+  unlocks: string;
+}
+
+/** Saving settings works even when the repo is still missing, so the
+ *  loaded state is null on a fresh install until a repo is found. */
+export interface SaveSettingsResult {
+  settings: Settings;
+  state: AppState | null;
+}
+
 export interface AppState {
   repoRoot: string;
   sanremesDir: string;
@@ -82,7 +98,9 @@ export interface AppState {
   ffmpeg: boolean;
   xvfb: boolean;
   recordSupported: string | null; // null = supported; otherwise the reason it is not
+  deps: DepCheck[];
   queue: QueuePost[];
+  queueError: string | null; // set when marketing/queue.json could not be read
   queueCheck: QueueCheckResult;
   resultsLog: string;
   improvements: ImproveItem[];
@@ -93,11 +111,13 @@ export interface AppState {
 
 export interface QAGrowthAPI {
   getState: () => Promise<AppState>;
+  getDeps: () => Promise<DepCheck[]>;
+  getSettings: () => Promise<Settings>;
   runQA: (kind: "full" | "prompt", record: boolean) => Promise<{ runId: string } | { error: string }>;
   cancelQA: (runId: string) => Promise<boolean>;
   queueApprove: (index: number) => Promise<QueuePost[]>;
   queueReject: (index: number) => Promise<QueuePost[]>;
-  refreshQueueCheck: () => Promise<QueueCheckResult>;
+  refreshQueueCheck: () => Promise<{ pass: boolean; output: string }>;
   getResultsLog: () => Promise<string>;
   saveImproveRun: (run: {
     item: number;
@@ -106,8 +126,12 @@ export interface QAGrowthAPI {
     notes: string;
     checklist: { step: string; done: boolean }[];
   }) => Promise<ImproveRun>;
-  saveSettings: (settings: Settings) => Promise<AppState>;
+  saveSettings: (settings: Settings) => Promise<SaveSettingsResult>;
   pickRepoRoot: () => Promise<AppState | null>;
+  pickSanremesDir: () => Promise<string | null>;
+  cloneRepo: (parentDir?: string) => Promise<AppState>;
+  pickCloneParent: () => Promise<string | null>;
+  onCloneProgress: (cb: (ev: { text: string }) => void) => () => void;
   onQAOutput: (cb: (ev: { runId: string; text: string }) => void) => () => void;
-  onQADone: (cb: (result: QAResult) => void) => () => void;
+  onQADone: (cb: (r: QAResult) => void) => () => void;
 }
