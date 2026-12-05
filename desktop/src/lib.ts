@@ -1,5 +1,6 @@
 // Pure helpers: parsing the backlog / loop docs and the QA script output.
 // No Electron imports here, so these are unit-testable with plain node.
+import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ImproveItem, LoopStep, QACheck, ImproveRun } from "./api";
 
@@ -217,4 +218,39 @@ export function qaBashSpawn(repoRoot: string, script: string, sanremesDir: strin
     scriptPath: toBashPath(path.join(repoRoot, "qa", script)),
     sanremesDir: toBashPath(sanremesDir),
   };
+}
+
+/**
+ * Resolve the bash executable to spawn on Windows (v0.1.4).
+ *
+ * Why: bare "bash" on PATH resolves to C:\Windows\System32\bash.exe — the
+ * WSL launcher — before Git Bash on a stock Windows install, and WSL has
+ * no /c/ mount (it is /mnt/c), so every QA script path fails with exit 127
+ * even though the file exists (seen on the user's laptop 2026-12-05).
+ * Prefer a real Git Bash by absolute path; fall back to bare "bash" when
+ * none is installed, so the old behaviour (and its plain error) survives.
+ * `exists`, `platform` and `env` are injectable so the tests can drive it
+ * without a Windows machine. Candidates are plain strings (not path.join)
+ * so the same strings are produced on any host.
+ */
+export function resolveBash(
+  exists: (p: string) => boolean = fs.existsSync,
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (platform !== "win32") return "bash";
+  const pf = env.ProgramFiles ?? "C:\\Program Files";
+  const pf86 = env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
+  const local = env.LOCALAPPDATA ?? "";
+  const candidates = [
+    `${pf}\\Git\\bin\\bash.exe`,
+    `${pf86}\\Git\\bin\\bash.exe`,
+    local ? `${local}\\Programs\\Git\\bin\\bash.exe` : "",
+    "C:\\msys64\\ucrt64\\bin\\bash.exe",
+    "C:\\msys64\\usr\\bin\\bash.exe",
+  ].filter((c) => c.length > 0);
+  for (const c of candidates) {
+    if (exists(c)) return c;
+  }
+  return "bash";
 }

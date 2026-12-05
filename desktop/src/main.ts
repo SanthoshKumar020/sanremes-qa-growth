@@ -6,7 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { parseImprovements, parseLoopSteps, parseQAOutput, parseRunRecord, qaBashSpawn, renderRunRecord, toBashPath } from "./lib";
+import { parseImprovements, parseLoopSteps, parseQAOutput, parseRunRecord, qaBashSpawn, renderRunRecord, resolveBash, toBashPath } from "./lib";
 import type {
   AppState, DepCheck, ImproveItem, ImproveRun, LoopStep, QAResult, QueueCheckResult,
   QueuePost, Settings, ShowcaseAccount, ShowcaseClip, ShowcaseScenario, ShowcaseState,
@@ -111,7 +111,10 @@ function defaultCloneParent(): string {
  *  not a mysterious failure when a run button is pressed. */
 function checkDeps(): DepCheck[] {
   const git = commandExists("git");
-  const bash = commandExists("bash");
+  // v0.1.4: resolve Git Bash by absolute path — bare "bash" on PATH is
+  // WSL's launcher on stock Windows, which cannot see /c/ paths.
+  const bashExe = resolveBash();
+  const bash = bashExe !== "bash" || commandExists("bash");
   const pnpm = commandExists("pnpm");
   const node = commandExists("node");
   const ffmpeg = commandExists("ffmpeg");
@@ -124,7 +127,7 @@ function checkDeps(): DepCheck[] {
     },
     {
       name: "bash", ok: bash,
-      detail: bash ? "found on PATH" : "not on PATH",
+      detail: bash ? (bashExe === "bash" ? "found on PATH" : `found: ${bashExe}`) : "not on PATH",
       installHint: isWin ? "install Git for Windows (Git Bash) — winget install Git.Git" : "install bash",
       unlocks: "Run full QA / Run prompt test",
     },
@@ -317,11 +320,12 @@ function runNodeScript(script: string, args: string[], cwd: string): Promise<{ c
  *  scripts use — on Windows that is Git Bash, so paths go in POSIX form. */
 function runShowcaseBash(repoRoot: string, script: string, args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    if (!commandExists("bash")) {
+    const bashExe = resolveBash();
+    if (bashExe === "bash" && !commandExists("bash")) {
       resolve({ code: null, stdout: "", stderr: "bash is not on PATH — install Git for Windows (Git Bash)." });
       return;
     }
-    const child = spawn("bash", [toBashPath(path.join(repoRoot, "showcase", script)), ...args], {
+    const child = spawn(bashExe, [toBashPath(path.join(repoRoot, "showcase", script)), ...args], {
       cwd: path.join(repoRoot, "showcase"),
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -626,7 +630,10 @@ async function runQA(
   const bashSpawn = qaBashSpawn(repoRoot, script, sanremesDir);
   const scriptPath = bashSpawn.scriptPath;
 
-  if (!commandExists("bash")) {
+  // v0.1.4: resolve Git Bash by absolute path — bare "bash" on PATH is
+  // WSL's launcher on stock Windows, which cannot see /c/ paths (exit 127).
+  const bashExe = resolveBash();
+  if (bashExe === "bash" && !commandExists("bash")) {
     // The QA scripts are bash; without it the run cannot start at all.
     // Say so plainly instead of a spawn error.
     const why = isWin
@@ -687,13 +694,14 @@ async function runQA(
 
   const env: Record<string, string | undefined> = { ...process.env, SANREMES_DIR: bashSpawn.sanremesDir };
   if (display) env.DISPLAY = display;
-  // The qa scripts are bash; on the Windows laptop that is Git Bash on PATH.
+  // The qa scripts are bash; on the Windows laptop that is Git Bash by
+  // absolute path (see resolveBash in lib.ts — bare "bash" is WSL there).
   // The script path is a single argv in POSIX form (see qaBashSpawn above);
   // no shell-string interpolation, so nothing re-mangles it. cwd stays a
   // Windows path on purpose: Node passes it to CreateProcess as a native
   // directory, and /c/... would fail there. The scripts cd into the script
   // dir once bash starts, so the working directory inside bash is right.
-  const child = spawn("bash", [scriptPath], {
+  const child = spawn(bashExe, [scriptPath], {
     cwd: path.join(repoRoot, "qa"),
     env,
     stdio: ["ignore", "pipe", "pipe"],
