@@ -208,6 +208,33 @@ in-flight work, with the reason · `blocked` — cannot proceed, with the reason
 - **Verification plan.** Doc review; the week's numbers checked against
   the queue (items actually done, not claimed); no paid service used.
 
+### 12. Automated showcase-video pipeline (`done`)
+
+- **Problem.** Showcasing SanRemes (the fastest path to jobs, freelance
+  work and eventually users) was entirely manual: record, edit, caption,
+  post — every clip from scratch, and posting was a logged-in browser
+  action with no approval gate in the app.
+- **Proposed change.** Land `showcase/`: OBS + obsws-cli record control
+  (laptop-side, needs a logged-in unlocked session — cannot run headless);
+  scripted ffmpeg render to 1080x1920 with burned-in captions
+  (scenario lines, or faster-whisper small.en/medium.en — never large-v3)
+  and optional Piper/Kokoro narration; official-API posting only
+  (Instagram Graph, YouTube Data API, LinkedIn own profile; X manual —
+  its API is paid); posting is a separate explicit step that refuses
+  unapproved clips and unconfigured accounts. Two shipped scenarios:
+  resume-bot (video, from draft 01) and placement-bots-carousel
+  (LinkedIn, from draft 02). No CapCut anywhere.
+- **Acceptance criteria.** Render verified on a synthetic input
+  (1080x1920, captions burned, manifest approved:false); post gates
+  verified (X/manual, Reddit/manual, unapproved, unconfigured, dry-run
+  preview); record refuses cleanly with no OBS; Instagram @sanremes.app
+  exists but stays `configured: false` in `showcase/accounts.yaml`
+  (needs a Professional account + token) — nothing pretends to be live.
+- **Verification plan.** `bash showcase/test/render-synth.sh` (11 checks)
+  + `bash showcase/test/post-gates.sh` (10 checks) + `pnpm test`
+  (desktop unit tests) on this VM; live recording + live posting are
+  laptop checks for the user, with his tokens.
+
 ## How an item becomes work
 
 See [`IMPROVE-LOOP.md`](IMPROVE-LOOP.md). In short: guard check → pick →

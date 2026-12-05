@@ -84,6 +84,54 @@ export interface DepCheck {
   unlocks: string;
 }
 
+/** One showcase posting account, from showcase/accounts.yaml. */
+export interface ShowcaseAccount {
+  platform: string;
+  handle: string;
+  display: string;
+  status: string; // pending | not-created | existing | ready
+  configured: boolean;
+  ready: boolean; // status === "ready" && configured === true
+  readyReason: string; // plain language when not ready
+}
+
+/** One showcase scenario, from showcase/scenarios/*.yaml. */
+export interface ShowcaseScenario {
+  id: string;
+  title: string;
+  queue: string | null;
+  channels: string[];
+  format: string; // video | carousel
+  duration_target_seconds: number | null;
+  hook: string;
+}
+
+/** One rendered clip, from its showcase/out/*.manifest.json. */
+export interface ShowcaseClip {
+  file: string;
+  scenario: string;
+  title: string;
+  width: number;
+  height: number;
+  duration_seconds: number;
+  approved: boolean;
+  posted: Record<string, { id: string; url: string | null; at: string }>;
+  manifestFile: string;
+}
+
+/** The Showcase section's state. available is false when node is missing
+ *  (the showcase CLIs are node scripts) or the showcase/ folder is absent;
+ *  the section then shows the reason instead of buttons. */
+export interface ShowcaseState {
+  available: boolean;
+  unavailableReason: string | null;
+  scenarios: ShowcaseScenario[];
+  accounts: ShowcaseAccount[];
+  clips: ShowcaseClip[];
+  record: { obs_reachable: boolean; recording: boolean; scenario: string; started_at: string } | null;
+  recordError: string | null;
+}
+
 /** Saving settings works even when the repo is still missing, so the
  *  loaded state is null on a fresh install until a repo is found. */
 export interface SaveSettingsResult {
@@ -107,6 +155,7 @@ export interface AppState {
   loopSteps: LoopStep[];
   runs: ImproveRun[];
   recordings: string[];
+  showcase: ShowcaseState;
 }
 
 export interface QAGrowthAPI {
@@ -131,6 +180,13 @@ export interface QAGrowthAPI {
   pickSanremesDir: () => Promise<string | null>;
   cloneRepo: (parentDir?: string) => Promise<AppState>;
   pickCloneParent: () => Promise<string | null>;
+  getShowcaseState: () => Promise<ShowcaseState>;
+  showcaseRecordStart: (scenario: string) => Promise<{ ok: boolean; output: string; state: ShowcaseState }>;
+  showcaseRecordStop: () => Promise<{ ok: boolean; output: string; state: ShowcaseState }>;
+  showcaseRender: (scenario: string, input: string) => Promise<{ ok: boolean; output: string }>;
+  showcaseApprove: (manifestFile: string) => Promise<ShowcaseClip[]>;
+  showcasePostCheck: (platform: string, file: string) => Promise<{ ok: boolean; reason: string }>;
+  showcasePost: (platform: string, file: string) => Promise<{ ok: boolean; output: string }>;
   onCloneProgress: (cb: (ev: { text: string }) => void) => () => void;
   onQAOutput: (cb: (ev: { runId: string; text: string }) => void) => () => void;
   onQADone: (cb: (r: QAResult) => void) => () => void;

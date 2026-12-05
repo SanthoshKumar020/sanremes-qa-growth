@@ -1,7 +1,7 @@
 // Preload bridge: exposes a narrow, typed API to the renderer.
 // The renderer has no Node access; everything goes through here.
 import { contextBridge, ipcRenderer } from "electron";
-import type { AppState, DepCheck, QAGrowthAPI, QAResult, QueueCheckResult, QueuePost, SaveSettingsResult, Settings, ImproveRun } from "./api";
+import type { AppState, DepCheck, QAGrowthAPI, QAResult, QueueCheckResult, QueuePost, SaveSettingsResult, Settings, ImproveRun, ShowcaseState, ShowcaseClip } from "./api";
 
 const api: QAGrowthAPI = {
   getState: (): Promise<AppState> => ipcRenderer.invoke("qa:get-state"),
@@ -19,6 +19,13 @@ const api: QAGrowthAPI = {
   pickSanremesDir: (): Promise<string | null> => ipcRenderer.invoke("qa:pick-sanremes-dir"),
   cloneRepo: (parentDir?: string): Promise<AppState> => ipcRenderer.invoke("qa:clone-repo", parentDir),
   pickCloneParent: (): Promise<string | null> => ipcRenderer.invoke("qa:pick-clone-parent"),
+  getShowcaseState: (): Promise<ShowcaseState> => ipcRenderer.invoke("qa:showcase-state"),
+  showcaseRecordStart: (scenario: string) => ipcRenderer.invoke("qa:showcase-record-start", scenario),
+  showcaseRecordStop: () => ipcRenderer.invoke("qa:showcase-record-stop"),
+  showcaseRender: (scenario: string, input: string) => ipcRenderer.invoke("qa:showcase-render", scenario, input),
+  showcaseApprove: (manifestFile: string): Promise<ShowcaseClip[]> => ipcRenderer.invoke("qa:showcase-approve", manifestFile),
+  showcasePostCheck: (platform: string, file: string) => ipcRenderer.invoke("qa:showcase-post-check", platform, file),
+  showcasePost: (platform: string, file: string) => ipcRenderer.invoke("qa:showcase-post", platform, file),
   onCloneProgress: (cb) => {
     const listener = (_e: unknown, ev: { text: string }): void => cb(ev);
     ipcRenderer.on("qa:clone-progress", listener);

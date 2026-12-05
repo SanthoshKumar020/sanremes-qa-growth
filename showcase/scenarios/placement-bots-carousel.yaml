@@ -1,0 +1,51 @@
+# Scenario — LinkedIn carousel: 5 AI bots for placement season
+# Source: growth/content/drafts/02-linkedin-carousel-placement-bots.md (queue q-011).
+# Format: document/carousel (PDF swipe-through), NOT a video. The render
+# step for a carousel does not produce a clip — it checks that the 7 slide
+# images (real screenshots of the real app, never mockups) exist and records
+# them in the manifest. Assemble the PDF from those slides in the app of
+# your choice; the post step publishes the PDF + post text via the LinkedIn
+# Posts API once the account is configured. Link goes in the FIRST COMMENT,
+# never in the post body.
+id: placement-bots-carousel
+title: "5 AI bots I built for placement season"
+queue: q-011
+channels:
+  - linkedin
+format: carousel
+duration_target_seconds: null
+fit: crop
+trim:
+  start: 0
+  end: null
+hook: "Placement season is here. I built 5 AI bots for it."
+captions: []
+narration: ""
+record_steps:
+  - "Screenshot the SanRemes window for the cover slide."
+  - "Resume bot: screenshot the before/after bullets."
+  - "Cover-letter bot: screenshot one generated letter."
+  - "Interview prep bot: screenshot a Q&A exchange."
+  - "Study planner bot: screenshot the week-by-week plan."
+  - "Job Bot: screenshot the Job Bot view."
+  - "Closing slide: the placement-week checklist as text, no screenshot needed."
+slides:
+  - "Cover: 5 AI bots I built for placement season + SanRemes window screenshot."
+  - "Resume bot: paste a job description, get a tailored resume. Screenshot: before/after bullets."
+  - "Cover-letter bot: one letter per application, matched to the job. Screenshot: the generated letter."
+  - "Interview prep bot: mock questions for the actual role + company. Screenshot: a Q&A exchange."
+  - "Study planner bot: a week-by-week plan from your exam date. Screenshot: the plan."
+  - "Job Bot: the one that applies for you (core stays free). Screenshot: the Job Bot view."
+  - "Closing slide (the save-worthy takeaway): placement week — resume tailored, letter written, 10 mock answers practised, 5 applications sent. Free until 1,000+ weekly users, then Rs 199/mo or Rs 999 lifetime. Link in the first comment."
+post_text: |-
+  Placement season is here. I built 5 AI bots for it — and then I
+  open-sourced all of them.
+
+  Swipe for what each one does, with screenshots. All free to try right
+  now in SanRemes, a free Windows app with 300+ AI bots.
+
+  Link in the first comment.
+first_comment: "https://sanremes-website.vercel.app/?utm_source=linkedin&utm_medium=carousel&utm_campaign=placement-bots"
+publish:
+  privacy: public
+  schedule_at: null

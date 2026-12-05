@@ -1,0 +1,71 @@
+# Scenario — Resume bot (30–60s vertical demo)
+# Source: growth/content/drafts/01-shorts-reels-resume-bot-script.md (queue q-009).
+# One job per video: paste a job description, get a tailored resume.
+# Record the REAL app doing a REAL job. Never stage a result the app did
+# not produce. If the bot run is slow, cut the middle — never fake output.
+# Link (everywhere): https://sanremes-website.vercel.app/ — never the .exe.
+id: resume-bot
+title: "Resume bot — this resume took 60 seconds"
+queue: q-009
+channels:
+  - youtube
+  - instagram
+format: video
+duration_target_seconds: 60
+fit: crop
+trim:
+  start: 0
+  end: null
+hook: "This resume took 60 seconds."
+# On-screen caption lines, burned in by the render step. Times are seconds
+# into the FINAL clip (after trimming). Keep each line under ~40 characters
+# so it fits a 1080-wide frame.
+captions:
+  - at: 0
+    until: 3
+    text: "This resume took 60 seconds."
+  - at: 3
+    until: 10
+    text: "Paste the job description. Any job."
+  - at: 10
+    until: 35
+    text: "It rewrites your bullets for THIS job."
+  - at: 35
+    until: 50
+    text: "Yours to keep. Free."
+  - at: 50
+    until: 60
+    text: "SanRemes — free Windows app, 300+ AI bots."
+# Narration for Piper/Kokoro TTS (optional — captions carry the message when
+# there is no voiceover; most viewers watch muted). One line per caption beat.
+narration: |-
+  This resume took 60 seconds.
+  Paste the job description. Any job.
+  It rewrites your bullets for THIS job — not a generic template.
+  Yours to keep. Free.
+  SanRemes — free Windows app, 300+ AI bots. Link in description.
+# What to do on screen while recording (OBS). One demo, one result.
+record_steps:
+  - "Open SanRemes, go to the Resume bot. Have a real job description ready to paste."
+  - "Start recording, then paste the job description and run the bot."
+  - "Let the bot finish live. If it is slow, keep recording — the middle gets cut, never faked."
+  - "Download the finished resume and show it open."
+  - "End on the SanRemes window next to the website."
+caption_youtube: |-
+  Free download: https://sanremes-website.vercel.app/?utm_source=youtube&utm_medium=shorts&utm_campaign=resume-bot
+
+  Resume bot: paste a job description, get a tailored resume in 60 seconds.
+  SanRemes is a free Windows app with 300+ AI bots for students and
+  job-seekers — free until 1,000+ people use it weekly, then Rs 199/mo or
+  Rs 999 lifetime. Job Bot core stays free.
+caption_instagram: |-
+  This resume took 60 seconds.
+
+  Paste the job description. Get a resume tailored for THAT job — not a
+  generic template.
+
+  Free app, link in bio: https://sanremes-website.vercel.app/
+  #AI #ResumeTips #JobSearch #Placement #Students
+publish:
+  privacy: unlisted
+  schedule_at: null

@@ -1,0 +1,97 @@
+# Showcase posting accounts — the single source of truth for "can this be posted?"
+#
+# RULES (from the research — do not weaken them):
+# - An account is usable only when `configured: true` AND `status: ready`.
+#   Everything else refuses cleanly in showcase/post/post.mjs — the post step
+#   never posts from an account that is PENDING, NOT CREATED, or unconfigured.
+# - No tokens, secrets, or passwords in this file, ever. Tokens come from
+#   environment variables on the laptop (see each platform's `token_env`).
+#   This file is committed to the repo; secrets in it would be public.
+# - X is MANUAL ONLY (its API is paid). There is no X auto-poster in this
+#   repo, and adding one needs the user's explicit word + a paid plan.
+# - Every download link is the website https://sanremes-website.vercel.app/
+#   (Show HN / dev subreddits are the only exception: they link the repo).
+# - Max 2 posts/day per account, spaced out (the @freshjobsindia lock is
+#   what happens when this rule is broken).
+#
+# Status as of 2026-12-05 (see growth/accounts.md for the full story):
+# Instagram @sanremes does not exist yet (signup blocked on the user's
+# password) and Reddit u/SanRemes is still being created. Do NOT mark an
+# account ready until it exists AND a token is stored on the laptop.
+
+accounts:
+  - platform: instagram
+    handle: "@sanremes.app"
+    display: Instagram Reels
+    status: existing
+    configured: false
+    note: "Account CREATED 2026-12-05 and verified live (https://www.instagram.com/sanremes.app/) — first choice @sanremes showed valid then re-check said taken, so @sanremes.app was taken instead. Display name SanRemes, bio 'Free AI agent app for Windows', 0 posts/followers/following. Still NOT configured: needs a Professional (Business/Creator) account before the Graph API can publish, and no token is stored on the laptop yet."
+    token_env: IG_ACCESS_TOKEN
+    id_env: IG_USER_ID
+    limits:
+      max_mb: 300
+      min_seconds: 3
+      max_seconds: 900
+      max_posts_per_day: 50
+    requires_public_url: true
+
+  - platform: youtube
+    handle: SanRemes
+    display: YouTube Shorts
+    status: not-created
+    configured: false
+    note: "Channel not created yet (week 1, queue q-005). Uploads via YouTube Data API v3 videos.insert — a vertical video of 3 minutes or less is classified as a Short. Needs OAuth refresh token (youtube.upload scope), stored on the laptop."
+    token_env: YT_REFRESH_TOKEN
+    id_env: YT_CLIENT_ID
+    limits:
+      max_mb: 256000
+      min_seconds: 1
+      max_seconds: 180
+      max_posts_per_day: 100
+    requires_public_url: false
+
+  - platform: linkedin
+    handle: santhoshkumar-karthikeyan
+    display: LinkedIn (personal profile)
+    status: existing
+    configured: false
+    note: "The user's EXISTING personal profile — never create a SanRemes Company Page (company-page reach is ~1.6% of followers vs 8–12% for personal profiles). Posting via the Posts API needs a member token (w_member_social, 60 days); no token is stored yet, so this is not configured."
+    token_env: LINKEDIN_ACCESS_TOKEN
+    id_env: LINKEDIN_PERSON_URN
+    limits:
+      max_mb: 5120
+      min_seconds: 3
+      max_seconds: 600
+      max_posts_per_day: 1
+    requires_public_url: false
+
+  - platform: reddit
+    handle: u/SanRemes
+    display: Reddit
+    status: pending
+    configured: false
+    note: "Signup in flight (first choice u/SanRemes; fallbacks SanRemesApp, SanRemes_AI). Warm-up (2–3 weeks of genuine participation, no links) starts only after the account exists. Video posts go through the normal submit flow — no auto-poster is built for Reddit in this step."
+    token_env: ""
+    id_env: ""
+    limits:
+      max_mb: 1000
+      min_seconds: 1
+      max_seconds: 900
+      max_posts_per_day: 1
+    requires_public_url: false
+
+  - platform: x
+    handle: SanRemes
+    display: X (Twitter)
+    status: not-created
+    configured: false
+    manual_only: true
+    note: "MANUAL ONLY. The X API is paid (Nov 2026: pay-per-use, no free tier for third-party apps), so no X auto-poster is built. Post by hand or with X's native scheduler. Scripting x.com in a browser risks permanent suspension."
+    token_env: ""
+    id_env: ""
+    limits:
+      max_mb: 512
+      min_seconds: 1
+      max_seconds: 140
+      max_posts_per_day: 1
+    requires_public_url: false

@@ -27,6 +27,27 @@ interface DepCheck {
   name: string; ok: boolean; detail: string;
   installHint: string; unlocks: string;
 }
+interface ShowcaseAccount {
+  platform: string; handle: string; display: string; status: string;
+  configured: boolean; ready: boolean; readyReason: string;
+}
+interface ShowcaseScenario {
+  id: string; title: string; queue: string | null; channels: string[];
+  format: string; duration_target_seconds: number | null; hook: string;
+}
+interface ShowcaseClip {
+  file: string; scenario: string; title: string; width: number;
+  height: number; duration_seconds: number; approved: boolean;
+  posted: Record<string, { id: string; url: string | null; at: string }>;
+  manifestFile: string;
+}
+interface ShowcaseState {
+  available: boolean; unavailableReason: string | null;
+  scenarios: ShowcaseScenario[]; accounts: ShowcaseAccount[];
+  clips: ShowcaseClip[];
+  record: { obs_reachable: boolean; recording: boolean; scenario: string; started_at: string } | null;
+  recordError: string | null;
+}
 interface AppState {
   repoRoot: string; sanremesDir: string; platform: string;
   ffmpeg: boolean; xvfb: boolean; recordSupported: string | null;
@@ -35,6 +56,7 @@ interface AppState {
   queueCheck: { pass: boolean; output: string };
   resultsLog: string; improvements: ImproveItem[]; loopSteps: LoopStep[];
   runs: ImproveRun[]; recordings: string[];
+  showcase: ShowcaseState;
 }
 interface SaveSettingsResult {
   settings: { repoRoot?: string; sanremesDir?: string };
@@ -56,6 +78,13 @@ interface QAGrowthAPI {
   pickSanremesDir: () => Promise<string | null>;
   cloneRepo: (parentDir?: string) => Promise<AppState>;
   pickCloneParent: () => Promise<string | null>;
+  getShowcaseState: () => Promise<ShowcaseState>;
+  showcaseRecordStart: (scenario: string) => Promise<{ ok: boolean; output: string; state: ShowcaseState }>;
+  showcaseRecordStop: () => Promise<{ ok: boolean; output: string; state: ShowcaseState }>;
+  showcaseRender: (scenario: string, input: string) => Promise<{ ok: boolean; output: string }>;
+  showcaseApprove: (manifestFile: string) => Promise<ShowcaseClip[]>;
+  showcasePostCheck: (platform: string, file: string) => Promise<{ ok: boolean; reason: string }>;
+  showcasePost: (platform: string, file: string) => Promise<{ ok: boolean; output: string }>;
   onCloneProgress: (cb: (ev: { text: string }) => void) => () => void;
   onQAOutput: (cb: (ev: { runId: string; text: string }) => void) => () => void;
   onQADone: (cb: (r: QAResult) => void) => () => void;
@@ -319,6 +348,160 @@ function renderImproveDetail(steps: LoopStep[]): void {
 }
 
 // ---------------------------------------------------------------------------
+// Showcase section — record, render, approve, post.
+// Posting is a separate explicit action, gated on approval + a configured
+// account inside showcase/post/post.mjs; the app only surfaces that gate.
+// ---------------------------------------------------------------------------
+
+function showcaseLog(text: string): void {
+  $("showcase-log").textContent = text;
+}
+
+function renderShowcase(s: ShowcaseState): void {
+  const statusEl = $("showcase-status");
+  if (!s.available) {
+    statusEl.innerHTML = `<div class="warn">Showcase unavailable: ${esc(s.unavailableReason ?? "unknown reason")}</div>`;
+    $("showcase-scenarios").innerHTML = "";
+    $("showcase-clips").innerHTML = "";
+    return;
+  }
+  const rec = s.record;
+  const recLine = rec
+    ? rec.recording
+      ? `<span class="badge running">recording: ${esc(rec.scenario)} since ${esc(rec.started_at)}</span>`
+      : rec.obs_reachable
+        ? `<span class="badge idle">OBS reachable — not recording</span>`
+        : `<span class="badge fail">OBS not reachable</span>`
+    : s.recordError
+      ? `<span class="badge fail">record unavailable</span> ${esc(s.recordError)}`
+      : `<span class="badge idle">record status unknown</span>`;
+  const accountsLine = s.accounts.length
+    ? s.accounts.map((a) => `${esc(a.display)} ${a.ready ? "✓ ready" : "✗ " + esc(a.status)}`).join(" · ")
+    : "No accounts configured.";
+  statusEl.innerHTML = `<p>${recLine}</p><p class="muted">Accounts: ${accountsLine}</p>`;
+
+  const recordings = state ? state.recordings : [];
+  const scenEl = $("showcase-scenarios");
+  scenEl.innerHTML = s.scenarios.length
+    ? s.scenarios.map((sc) => {
+        const opts = recordings
+          .filter((r) => r.toLowerCase().includes(sc.id))
+          .map((r) => `<option value="${esc(r)}">${esc(r.split("/").pop() ?? r)}</option>`)
+          .join("");
+        const isRecording = rec?.recording === true && rec.scenario === sc.id;
+        const renderDisabled = sc.format !== "video" || opts === "";
+        return `<div style="margin-bottom:10px">
+          <b>${esc(sc.title)}</b> <span class="muted">[${esc(sc.format)} · ${esc(sc.channels.join(", "))} · ${esc(sc.queue ?? "")}]</span><br>
+          <span class="muted">${esc(sc.hook)}</span><br>
+          ${sc.format === "video" ? `<label class="muted">Raw take: </label><select id="showcase-input-${esc(sc.id)}">${opts || `<option value="">(no recording for this scenario yet)</option>`}</select> ` : `<span class="muted">Carousel — assemble the PDF from screenshots; no clip to render.</span> `}
+          <button data-record-start="${esc(sc.id)}" ${rec?.recording ? "disabled" : ""}>${isRecording ? "Recording…" : "Start recording"}</button>
+          <button data-record-stop="${esc(sc.id)}" ${isRecording ? "" : "disabled"}>Stop recording</button>
+          ${sc.format === "video" ? `<button data-render="${esc(sc.id)}" ${renderDisabled ? "disabled" : ""}>Render vertical clip</button>` : ""}
+        </div>`;
+      }).join("")
+    : `<p class="muted">No scenarios found in showcase/scenarios/.</p>`;
+  scenEl.querySelectorAll("[data-record-start]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = (b as HTMLElement).dataset.recordStart ?? "";
+      showcaseLog(`Starting recording: ${id}…`);
+      try {
+        const r = await api.showcaseRecordStart(id);
+        showcaseLog(r.output);
+        renderShowcase(r.state);
+      } catch (e) {
+        showcaseLog(`Record start failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })
+  );
+  scenEl.querySelectorAll("[data-record-stop]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      showcaseLog("Stopping recording…");
+      try {
+        const r = await api.showcaseRecordStop();
+        showcaseLog(r.output);
+        renderShowcase(r.state);
+        const fresh = await api.getState();
+        state = fresh;
+        $("recordings-list").textContent = fresh.recordings.length ? fresh.recordings.join(", ") : "(none yet)";
+      } catch (e) {
+        showcaseLog(`Record stop failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })
+  );
+  scenEl.querySelectorAll("[data-render]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = (b as HTMLElement).dataset.render ?? "";
+      const sel = document.getElementById(`showcase-input-${id}`) as HTMLSelectElement | null;
+      const input = sel?.value ?? "";
+      if (!input) {
+        showcaseLog("Render needs a raw take — record the scenario first.");
+        return;
+      }
+      showcaseLog(`Rendering ${id} from ${input}… (ffmpeg, may take a minute)`);
+      try {
+        const r = await api.showcaseRender(id, input);
+        showcaseLog(r.output);
+        const fresh = await api.getShowcaseState();
+        renderShowcase(fresh);
+      } catch (e) {
+        showcaseLog(`Render failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })
+  );
+
+  const clipsEl = $("showcase-clips");
+  clipsEl.innerHTML = s.clips.length
+    ? s.clips.map((c) => {
+        const posted = Object.entries(c.posted)
+          .map(([p, v]) => `${esc(p)}: ${esc(v.url ?? v.id)}`)
+          .join(", ");
+        const channels = (s.scenarios.find((x) => x.id === c.scenario)?.channels ?? [])
+          .filter((p) => p !== "x" && p !== "reddit");
+        return `<div style="margin-bottom:10px">
+          <b>${esc(c.title)}</b> <span class="muted">${c.width}x${c.height} · ${c.duration_seconds}s · ${esc(c.file.split("/").pop() ?? c.file)}</span><br>
+          ${c.approved ? `<span class="badge pass">approved</span>` : `<span class="badge idle">not approved</span>`}
+          ${posted ? `<span class="muted">Posted: ${posted}</span>` : ""}
+          <button class="approve" data-approve-clip="${esc(c.manifestFile)}" ${c.approved ? "disabled" : ""}>Approve</button>
+          ${channels.map((p) => `<button data-post="${esc(p)}" data-post-file="${esc(c.file)}" ${c.approved ? "" : "disabled"}>Post to ${esc(p)}</button>`).join(" ")}
+        </div>`;
+      }).join("")
+    : `<p class="muted">No rendered clips yet. Record a scenario, then render it.</p>`;
+  clipsEl.querySelectorAll("[data-approve-clip]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        const clips = await api.showcaseApprove((b as HTMLElement).dataset.approveClip ?? "");
+        const fresh = await api.getShowcaseState();
+        renderShowcase({ ...fresh, clips });
+        showcaseLog("Approved. The clip can now be posted (account must be configured).");
+      } catch (e) {
+        showcaseLog(`Approve failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })
+  );
+  clipsEl.querySelectorAll("[data-post]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const platform = (b as HTMLElement).dataset.post ?? "";
+      const file = (b as HTMLElement).dataset.postFile ?? "";
+      showcaseLog(`Checking ${platform}…`);
+      try {
+        const check = await api.showcasePostCheck(platform, file);
+        if (!check.ok) {
+          showcaseLog(`Cannot post to ${platform}: ${check.reason}`);
+          return;
+        }
+        showcaseLog(`Posting to ${platform}…`);
+        const r = await api.showcasePost(platform, file);
+        showcaseLog(r.output);
+        const fresh = await api.getShowcaseState();
+        renderShowcase(fresh);
+      } catch (e) {
+        showcaseLog(`Post failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Setup panel + dashboard
 // ---------------------------------------------------------------------------
 
@@ -334,7 +517,7 @@ function renderDeps(deps: DepCheck[], container: HTMLElement): void {
 }
 
 function dashboardSections(): HTMLElement[] {
-  return ["qa", "marketing", "improvements"].map(
+  return ["qa", "marketing", "improvements", "showcase"].map(
     (name) => document.querySelector(`section[data-section="${name}"]`) as HTMLElement
   );
 }
@@ -401,6 +584,7 @@ function renderDashboard(s: AppState): void {
   renderQueue(s.queue);
   $("results-log").textContent = s.resultsLog;
   renderImprovements(s.improvements, s.loopSteps, s.runs);
+  renderShowcase(s.showcase);
 }
 
 function showDashboard(s: AppState): void {

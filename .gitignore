@@ -27,3 +27,8 @@ Thumbs.db
 qa/runs/**/test-results/
 qa/runs/**/playwright-report/
 desktop/release/
+# Showcase pipeline outputs: raw recordings, rendered clips, run state.
+# Scenarios, configs and scripts ARE committed; outputs never are.
+showcase/raw/
+showcase/out/
+showcase/runs/

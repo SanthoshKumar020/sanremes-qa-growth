@@ -9,7 +9,7 @@ the accounts exist. Do not wire a handle that is PENDING.
 
 | Platform | Handle | Status | Notes |
 |---|---|---|---|
-| Instagram | @sanremes | **PENDING — signup in progress** | Handle confirmed available 2026-12-05; signup form accepted it. Blocked on the user's password (secure card sent, unsubmitted) + email verification + any phone/puzzle check only he can do on his phone. Do NOT post from any other handle as the SanRemes default. |
+| Instagram | @sanremes.app | **EXISTS — not configured** | Created 2026-12-05, verified live (https://www.instagram.com/sanremes.app/); first choice @sanremes showed valid then re-check said taken. Display name SanRemes, bio "Free AI agent app for Windows", 0 posts/followers/following. Still needs a Professional (Business/Creator) account + a token on the laptop before the Graph API can publish — do NOT post from any other handle as the SanRemes default. |
 | Reddit | u/SanRemes | **PENDING — signup in flight** | First-choice handle requested; fallbacks SanRemesApp, SanRemes_AI. Warm-up (2–3 weeks of genuine participation, no links) starts only after the account exists. |
 | LinkedIn | santhoshkumar-karthikeyan (personal profile) | **EXISTING — use this one** | The user's existing personal profile. Never create a SanRemes Company Page — company-page reach is ~1.6% of followers vs 8–12% for personal profiles. |
 | YouTube | SanRemes (to create) | NOT CREATED | Create in week 1 (see `queue.yaml` q-005). |

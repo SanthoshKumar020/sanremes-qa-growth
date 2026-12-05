@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { parseImprovements, parseLoopSteps, parseQAOutput, parseRunRecord, qaBashSpawn, renderRunRecord, toBashPath } from "./lib";
 import type {
   AppState, DepCheck, ImproveItem, ImproveRun, LoopStep, QAResult, QueueCheckResult,
-  QueuePost, Settings,
+  QueuePost, Settings, ShowcaseAccount, ShowcaseClip, ShowcaseScenario, ShowcaseState,
 } from "./api";
 
 // Headless smoke tests point userData at a scratch folder so a fresh
@@ -146,6 +146,24 @@ function checkDeps(): DepCheck[] {
       installHint: isWin ? "winget install ffmpeg" : "install ffmpeg",
       unlocks: "Record test run (screen capture)",
     },
+    {
+      name: "obsws-cli", ok: commandExists("obsws-cli"),
+      detail: commandExists("obsws-cli") ? "found on PATH" : "not on PATH",
+      installHint: isWin ? "pip install obsws-cli (OBS WebSocket must be enabled in OBS: Tools → WebSocket Server Settings)" : "pip install obsws-cli",
+      unlocks: "Showcase record (OBS start/stop from the app)",
+    },
+    {
+      name: "faster-whisper", ok: commandExists("faster-whisper"),
+      detail: commandExists("faster-whisper") ? "found on PATH" : "not on PATH",
+      installHint: "pip install faster-whisper (small.en model; never large-v3 on this laptop)",
+      unlocks: "Showcase auto-captions (falls back to scenario lines when missing)",
+    },
+    {
+      name: "piper", ok: commandExists("piper"),
+      detail: commandExists("piper") ? "found on PATH" : "not on PATH",
+      installHint: "install Piper TTS (optional — clips render without narration when missing)",
+      unlocks: "Showcase narration voiceover",
+    },
   ];
   if (isLinux) {
     const xvfb = commandExists("Xvfb");
@@ -272,6 +290,163 @@ function recordSupported(): string | null {
   return `Screen recording is not supported on ${process.platform} — Windows (gdigrab) or Linux under Xvfb only.`;
 }
 
+// ---------------------------------------------------------------------------
+// Showcase (record -> render -> approve -> post)
+// The CLIs live in showcase/ (plain node .mjs + bash). The app triggers
+// them and shows their state; it never posts anything on its own. Posting
+// is a separate explicit action, gated on approval + a configured account
+// inside showcase/post/post.mjs — the app only surfaces that gate.
+// ---------------------------------------------------------------------------
+
+/** Run a system node script and capture stdout. The showcase CLIs are plain
+ *  node .mjs files; the system node runs them (Electron's own node cannot). */
+function runNodeScript(script: string, args: string[], cwd: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    if (!commandExists("node")) {
+      resolve({ code: null, stdout: "", stderr: "node is not on PATH." });
+      return;
+    }
+    const child = execFile("node", [script, ...args], { cwd }, (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, stdout: String(stdout), stderr: String(stderr) });
+    });
+    void child;
+  });
+}
+
+/** Run a showcase bash script (record.sh) through the same bash the QA
+ *  scripts use — on Windows that is Git Bash, so paths go in POSIX form. */
+function runShowcaseBash(repoRoot: string, script: string, args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    if (!commandExists("bash")) {
+      resolve({ code: null, stdout: "", stderr: "bash is not on PATH — install Git for Windows (Git Bash)." });
+      return;
+    }
+    const child = spawn("bash", [toBashPath(path.join(repoRoot, "showcase", script)), ...args], {
+      cwd: path.join(repoRoot, "showcase"),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (d: Buffer) => { stdout += d.toString(); });
+    child.stderr?.on("data", (d: Buffer) => { stderr += d.toString(); });
+    child.once("error", () => resolve({ code: null, stdout, stderr: stderr || "bash spawn failed." }));
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+function showcaseDir(repoRoot: string): string {
+  return path.join(repoRoot, "showcase");
+}
+
+function readShowcaseClips(repoRoot: string): ShowcaseClip[] {
+  const outDir = path.join(showcaseDir(repoRoot), "out");
+  if (!fs.existsSync(outDir)) return [];
+  return fs.readdirSync(outDir)
+    .filter((f) => f.endsWith(".manifest.json"))
+    .sort()
+    .map((f) => {
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(outDir, f), "utf8")) as Record<string, unknown>;
+        return {
+          file: String(m.output ?? ""),
+          scenario: String(m.scenario ?? ""),
+          title: String(m.title ?? f),
+          width: Number(m.width ?? 0),
+          height: Number(m.height ?? 0),
+          duration_seconds: Number(m.duration_seconds ?? 0),
+          approved: m.approved === true,
+          posted: (m.posted ?? {}) as ShowcaseClip["posted"],
+          manifestFile: path.join(outDir, f),
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter((c): c is ShowcaseClip => c !== null && !!c.file);
+}
+
+async function readShowcaseState(repoRoot: string): Promise<ShowcaseState> {
+  const dir = showcaseDir(repoRoot);
+  if (!fs.existsSync(dir) || !commandExists("node")) {
+    return {
+      available: false,
+      unavailableReason: !fs.existsSync(dir)
+        ? "showcase/ is missing from this checkout — pull the latest repo."
+        : "node is not on PATH — the showcase CLIs are node scripts.",
+      scenarios: [], accounts: [], clips: [],
+      record: null, recordError: null,
+    };
+  }
+  const [scen, accts] = await Promise.all([
+    runNodeScript(path.join(dir, "lib", "scenarios.mjs"), ["--json"], dir),
+    runNodeScript(path.join(dir, "lib", "accounts.mjs"), ["--json"], dir),
+  ]);
+  let scenarios: ShowcaseScenario[] = [];
+  let accounts: ShowcaseAccount[] = [];
+  try { scenarios = JSON.parse(scen.stdout) as ShowcaseScenario[]; } catch { scenarios = []; }
+  try {
+    accounts = (JSON.parse(accts.stdout) as Array<Record<string, unknown>>).map((a) => ({
+      platform: String(a.platform ?? ""),
+      handle: String(a.handle ?? ""),
+      display: String(a.display ?? a.platform ?? ""),
+      status: String(a.status ?? ""),
+      configured: a.configured === true,
+      ready: (a.ready as { ok?: boolean })?.ok === true,
+      readyReason: (a.ready as { reason?: string })?.reason ?? "",
+    }));
+  } catch { accounts = []; }
+  const rec = await runShowcaseBash(repoRoot, "record/record.sh", ["status"]);
+  let record: ShowcaseState["record"] = null;
+  let recordError: string | null = null;
+  if (rec.code === 0) {
+    try { record = JSON.parse(rec.stdout) as ShowcaseState["record"]; } catch { record = null; }
+  } else {
+    recordError = (rec.stderr || rec.stdout || "record.sh status failed").trim().split("\n")[0] ?? null;
+  }
+  return { available: true, unavailableReason: null, scenarios, accounts, clips: readShowcaseClips(repoRoot), record, recordError };
+}
+
+async function showcaseRenderClip(repoRoot: string, scenario: string, input: string): Promise<{ ok: boolean; output: string }> {
+  const dir = showcaseDir(repoRoot);
+  const res = await runNodeScript(
+    path.join(dir, "render", "render.mjs"),
+    ["--scenario", scenario, "--input", input, "--out", path.join(dir, "out")],
+    dir
+  );
+  return { ok: res.code === 0, output: `${res.stdout}${res.stderr}`.trim() || "(no output)" };
+}
+
+async function showcasePostClip(repoRoot: string, platform: string, file: string): Promise<{ ok: boolean; output: string }> {
+  const dir = showcaseDir(repoRoot);
+  const res = await runNodeScript(
+    path.join(dir, "post", "post.mjs"),
+    ["--platform", platform, "--file", file],
+    dir
+  );
+  return { ok: res.code === 0, output: `${res.stdout}${res.stderr}`.trim() || "(no output)" };
+}
+
+async function showcasePostCheckClip(repoRoot: string, platform: string, file: string): Promise<{ ok: boolean; reason: string }> {
+  const dir = showcaseDir(repoRoot);
+  const res = await runNodeScript(
+    path.join(dir, "post", "post.mjs"),
+    ["--platform", platform, "--file", file, "--check"],
+    dir
+  );
+  if (res.code === 0) return { ok: true, reason: "" };
+  const reason = `${res.stdout}${res.stderr}`.trim().replace(/^REFUSED: /, "").split("\n")[0] || "post check failed";
+  return { ok: false, reason };
+}
+
+function showcaseApproveClip(repoRoot: string, manifestFile: string): ShowcaseClip[] {
+  const m = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
+  m.approved = true;
+  const tmp = `${manifestFile}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(m, null, 2) + "\n");
+  fs.renameSync(tmp, manifestFile);
+  return readShowcaseClips(repoRoot);
+}
+
 async function getState(): Promise<AppState> {
   const settings = loadSettings();
   const repoRoot = findRepoRoot(settings);
@@ -305,6 +480,7 @@ async function getState(): Promise<AppState> {
     loopSteps: readLoopSteps(repoRoot),
     runs: readRuns(repoRoot),
     recordings: listRecordings(repoRoot),
+    showcase: await readShowcaseState(repoRoot),
   };
 }
 
@@ -810,6 +986,46 @@ function registerIpc(): void {
     });
     if (picked.canceled || !picked.filePaths[0]) return null;
     return picked.filePaths[0];
+  });
+
+  // Showcase: record -> render -> approve -> post. The app triggers the
+  // showcase CLIs and shows their state; the gates (approval, configured
+  // account) live in showcase/post/post.mjs, not here.
+  ipcMain.handle("qa:showcase-state", async () => {
+    const { repoRoot } = stateOrThrow();
+    return readShowcaseState(repoRoot);
+  });
+
+  ipcMain.handle("qa:showcase-record-start", async (_e, scenario: string) => {
+    const { repoRoot } = stateOrThrow();
+    const res = await runShowcaseBash(repoRoot, "record/record.sh", ["start", scenario]);
+    return { ok: res.code === 0, output: `${res.stdout}${res.stderr}`.trim() || "(no output)", state: await readShowcaseState(repoRoot) };
+  });
+
+  ipcMain.handle("qa:showcase-record-stop", async () => {
+    const { repoRoot } = stateOrThrow();
+    const res = await runShowcaseBash(repoRoot, "record/record.sh", ["stop"]);
+    return { ok: res.code === 0, output: `${res.stdout}${res.stderr}`.trim() || "(no output)", state: await readShowcaseState(repoRoot) };
+  });
+
+  ipcMain.handle("qa:showcase-render", async (_e, scenario: string, input: string) => {
+    const { repoRoot } = stateOrThrow();
+    return showcaseRenderClip(repoRoot, scenario, input);
+  });
+
+  ipcMain.handle("qa:showcase-approve", async (_e, manifestFile: string) => {
+    const { repoRoot } = stateOrThrow();
+    return showcaseApproveClip(repoRoot, manifestFile);
+  });
+
+  ipcMain.handle("qa:showcase-post-check", async (_e, platform: string, file: string) => {
+    const { repoRoot } = stateOrThrow();
+    return showcasePostCheckClip(repoRoot, platform, file);
+  });
+
+  ipcMain.handle("qa:showcase-post", async (_e, platform: string, file: string) => {
+    const { repoRoot } = stateOrThrow();
+    return showcasePostClip(repoRoot, platform, file);
   });
 }
 
