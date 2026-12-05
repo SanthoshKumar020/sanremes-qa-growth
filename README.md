@@ -68,11 +68,11 @@ fixtures + focused tests → write a verification report. Nothing merges itself.
 Laptop-only jobs (packaged Playwright run, bench baseline, command-prompt
 auto-open check) have runbooks in `qa/runbooks/`. The prompt-send test
 (`qa/run-prompt-test.sh`, spec `e2e/prompt.spec.ts`) is wired into the runner
-but the spec lives on the SanRemes branch `qa/prompt-send-test` — until it is
-written, the runner honestly reports SKIP (exit 3), never a fake pass. The reply
-in that test comes from the repo's own fake ACP CLI
-(`server/testing/fake-acp-cli.ts`), registered as a test-only instance in the
-fixture config: no production code, no real model, no network.
+and the spec now exists on the SanRemes branch `qa/prompt-send-test`
+(2026-12-05, verified passing here via `PROMPT_TEST_DIR`); a checkout
+without the spec still honestly reports SKIP (exit 3), never a fake pass. The reply in that test comes from the repo's own
+fake ACP CLI (`server/testing/fake-acp-cli.ts`), registered as a test-only
+instance in the fixture config: no production code, no real model, no network.
 
 **Improve mode.** [`improve/improvements.md`](improve/improvements.md) is the
 backlog — each item has a problem, a proposed change, acceptance criteria, and a
@@ -117,9 +117,6 @@ Job Bot core stays free. Never "free forever".
 
 ## Honest gaps (what this repo does NOT do yet)
 
-- The prompt-send test is not written yet. The runner and the desktop button
-  exist and honestly report SKIP until the spec lands on the SanRemes branch
-  `qa/prompt-send-test` (needs the user's explicit go-ahead on that worktree).
 - The packaged Windows Playwright run has never executed anywhere. It is
   runbook 02 and needs the user's laptop.
 - No real bench baseline exists yet (only smoke numbers from this VM).
