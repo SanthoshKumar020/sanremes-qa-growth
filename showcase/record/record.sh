@@ -33,8 +33,13 @@ need_obsws() {
 
 # Is OBS's WebSocket server answering? obsws-cli has no ping; a version
 # query is the cheapest probe that proves the server is up.
+# NOTE: the Python obsws-cli has no `general` group (that is the Dart
+# obs_cli tool's syntax). Its version probe is `obs-version` (0.24.x);
+# `version` is the same probe on 0.9.x. Using `general get-version`
+# here made every probe fail and reported OBS "not reachable" even when
+# the server was up (seen on the user's laptop 2026-12-05).
 obs_reachable() {
-  obsws-cli general get-version >/dev/null 2>&1
+  obsws-cli obs-version >/dev/null 2>&1 || obsws-cli version >/dev/null 2>&1
 }
 
 # Current recording state from OBS. obsws-cli prints the record status;
