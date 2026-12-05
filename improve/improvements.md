@@ -134,6 +134,80 @@ in-flight work, with the reason · `blocked` — cannot proceed, with the reason
   focused tests for the generator if one exists. The Windows behaviour
   itself is laptop-only to confirm.
 
+### 7. Offer Architect playbook + SanRemes offer run (`open`)
+
+- **Problem.** SanRemes's pricing/offer was set by discussion, never tested
+  through a structured offer workflow; no offer-building bot template
+  exists.
+- **Proposed change.** Land the adapted playbook doc
+  (`marketing/offer-architect-playbook.md`, landed 2026-12-05); run the
+  six-stage workflow on SanRemes's own offer; propose an Offer Architect
+  bot template for the SanRemes repo.
+- **Acceptance criteria.** Doc landed with source attribution; a worked
+  SanRemes offer (pitch + pricing table with assumptions + guarantee +
+  test plan) recorded; template proposal written.
+- **Verification plan.** Doc review; the worked offer's price-floor math
+  re-checked by hand; no paid service used anywhere in the run.
+
+### 8. Content & Marketing team playbook (`open`)
+
+- **Problem.** The marketing half of this repo (queue + content calendar)
+  has no agent workflow behind it: briefs, ideas, scripts and the weekly
+  plan are made ad hoc each time.
+- **Proposed change.** Land the adapted playbook doc
+  (`marketing/content-marketing-team-playbook.md`, landed 2026-12-05); run
+  it once on SanRemes itself — brief, 10 ideas, hooks/scripts/captions,
+  weekly calendar — and feed the output into `growth/queue.yaml`.
+- **Acceptance criteria.** Doc landed with source attribution; one full
+  SanRemes brief + 10 ideas + calendar recorded; at least 3 of the ideas
+  entered in the queue with dates.
+- **Verification plan.** Doc review; the 10 ideas checked against the
+  brief (specific, useful, connected to the offer); no paid service used.
+
+### 9. Sales Machine playbook (`open`)
+
+- **Problem.** SanRemes's funnel (website → free app → waitlist → launch)
+  has never been written down as a funnel with economics; there is no
+  landing-page copy, email sequence or test plan for it.
+- **Proposed change.** Land the adapted playbook doc
+  (`marketing/sales-machine-playbook.md`, landed 2026-12-05); run it on
+  the 4 Jan waitlist → 18 Jan launch funnel: funnel map, landing-page
+  copy, email sequence, economics table, 14-day test plan.
+- **Acceptance criteria.** Doc landed with source attribution; funnel map
+  + copy + economics table recorded; test plan has one change at a time
+  with a decision rule.
+- **Verification plan.** Doc review; economics formulas re-checked by
+  hand; no invented traffic/conversion/revenue numbers; no paid service
+  used.
+
+### 10. Sales & Sales Psychology playbook (`open`)
+
+- **Problem.** The freelance cold-email lane and founder outreach have no
+  shared objection-handling reference: every reply is improvised, and
+  price/time/trust objections get answered differently each time.
+- **Proposed change.** Land the adapted playbook doc
+  (`marketing/sales-psychology-playbook.md`, landed 2026-12-05); write
+  the call structure + objection handling for the two live lanes
+  (freelance outreach, founder outreach) from real objections only.
+- **Acceptance criteria.** Doc landed with source attribution; one call
+  structure + objection handling per lane recorded; no invented proof.
+- **Verification plan.** Doc review; each objection answer checked
+  honest/specific/testable; no manipulation, pressure or invented proof.
+
+### 11. Performance Agent playbook (`open`)
+
+- **Problem.** The growth plan is ~5–7 hours a week for 12 weeks and the
+  queue only works if the week actually happens; there is no daily-plan /
+  review routine tying the queue to the calendar.
+- **Proposed change.** Land the adapted playbook doc
+  (`marketing/performance-agent-playbook.md`, landed 2026-12-05); run it
+  for one week against the growth queue — daily plan, time blocks, review
+  — and record completion / time variance / quality rating.
+- **Acceptance criteria.** Doc landed with source attribution; one week's
+  plan + review recorded; capacity/dependency tests applied to the plan.
+- **Verification plan.** Doc review; the week's numbers checked against
+  the queue (items actually done, not claimed); no paid service used.
+
 ## How an item becomes work
 
 See [`IMPROVE-LOOP.md`](IMPROVE-LOOP.md). In short: guard check → pick →
