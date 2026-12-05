@@ -6,7 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { parseImprovements, parseLoopSteps, parseQAOutput, parseRunRecord, renderRunRecord } from "./lib";
+import { parseImprovements, parseLoopSteps, parseQAOutput, parseRunRecord, qaBashSpawn, renderRunRecord, toBashPath } from "./lib";
 import type {
   AppState, DepCheck, ImproveItem, ImproveRun, LoopStep, QAResult, QueueCheckResult,
   QueuePost, Settings,
@@ -106,12 +106,13 @@ function defaultCloneParent(): string {
   return process.env.HOME ?? process.env.USERPROFILE ?? "";
 }
 
-/** Plain-language dependency checks (git, bash, node, ffmpeg; Xvfb on Linux).
+/** Plain-language dependency checks (git, bash, pnpm, node, ffmpeg; Xvfb on Linux).
  *  Shown at boot so a missing tool is a visible fact with an install hint,
  *  not a mysterious failure when a run button is pressed. */
 function checkDeps(): DepCheck[] {
   const git = commandExists("git");
   const bash = commandExists("bash");
+  const pnpm = commandExists("pnpm");
   const node = commandExists("node");
   const ffmpeg = commandExists("ffmpeg");
   const deps: DepCheck[] = [
@@ -126,6 +127,12 @@ function checkDeps(): DepCheck[] {
       detail: bash ? "found on PATH" : "not on PATH",
       installHint: isWin ? "install Git for Windows (Git Bash) — winget install Git.Git" : "install bash",
       unlocks: "Run full QA / Run prompt test",
+    },
+    {
+      name: "pnpm", ok: pnpm,
+      detail: pnpm ? "found on PATH" : "not on PATH",
+      installHint: isWin ? "winget install pnpm" : "install pnpm",
+      unlocks: "Run full QA / Run prompt test (the scripts run pnpm test:e2e)",
     },
     {
       name: "node", ok: node,
@@ -436,8 +443,12 @@ async function runQA(
 ): Promise<QAResult> {
   const runId = `run-${++runCounter}`;
   const script = kind === "full" ? "run-all.sh" : "run-prompt-test.sh";
-  const scriptPath = path.join(repoRoot, "qa", script);
   const sanremesDir = settings.sanremesDir ?? process.env.SANREMES_DIR ?? DEFAULT_SANREMES_DIR;
+  // Windows paths must reach bash in POSIX form (see toBashPath in lib.ts):
+  // Git Bash's MSYS2 runtime strips backslashes from the argv it receives,
+  // so C:\... arrives as C:... and the script is not found (exit 127).
+  const bashSpawn = qaBashSpawn(repoRoot, script, sanremesDir);
+  const scriptPath = bashSpawn.scriptPath;
 
   if (!commandExists("bash")) {
     // The QA scripts are bash; without it the run cannot start at all.
@@ -445,6 +456,20 @@ async function runQA(
     const why = isWin
       ? "bash is not on PATH — install Git for Windows (Git Bash): winget install Git.Git — then restart the app."
       : "bash is not on PATH — install bash, then restart the app.";
+    return {
+      kind, runId, code: null, status: "error", checks: [],
+      verdict: `Cannot run: ${why}`,
+      output: `Cannot run ${script}: ${why}\n`,
+      logFile: null, recording: null, recordingError: null,
+    };
+  }
+
+  if (!commandExists("pnpm")) {
+    // Both scripts run pnpm (test:e2e / exec playwright / bench); without
+    // it they fail inside bash with a cryptic exit 127. Say so plainly.
+    const why = isWin
+      ? "pnpm is not on PATH — install it: winget install pnpm — then restart the app."
+      : "pnpm is not on PATH — install pnpm, then restart the app.";
     return {
       kind, runId, code: null, status: "error", checks: [],
       verdict: `Cannot run: ${why}`,
@@ -484,9 +509,14 @@ async function runQA(
     mainWindow?.webContents.send("qa:output", { runId, text });
   };
 
-  const env: Record<string, string | undefined> = { ...process.env, SANREMES_DIR: sanremesDir };
+  const env: Record<string, string | undefined> = { ...process.env, SANREMES_DIR: bashSpawn.sanremesDir };
   if (display) env.DISPLAY = display;
   // The qa scripts are bash; on the Windows laptop that is Git Bash on PATH.
+  // The script path is a single argv in POSIX form (see qaBashSpawn above);
+  // no shell-string interpolation, so nothing re-mangles it. cwd stays a
+  // Windows path on purpose: Node passes it to CreateProcess as a native
+  // directory, and /c/... would fail there. The scripts cd into the script
+  // dir once bash starts, so the working directory inside bash is right.
   const child = spawn("bash", [scriptPath], {
     cwd: path.join(repoRoot, "qa"),
     env,
@@ -632,7 +662,9 @@ async function cloneRepo(parentDir?: string): Promise<AppState> {
   fs.mkdirSync(parent, { recursive: true });
   emitCloneProgress(`Cloning ${CLONE_URL} …`);
   const code: number | null = await new Promise((resolve) => {
-    const child = spawn("git", ["clone", CLONE_URL, target], { stdio: ["ignore", "pipe", "pipe"] });
+    // git is an MSYS binary like bash: a Windows target path would have
+    // its backslashes stripped from the argv, so clone into the POSIX form.
+    const child = spawn("git", ["clone", CLONE_URL, toBashPath(target)], { stdio: ["ignore", "pipe", "pipe"] });
     child.stdout?.on("data", (d: Buffer) => emitCloneProgress(d.toString().trim()));
     child.stderr?.on("data", (d: Buffer) => emitCloneProgress(d.toString().trim()));
     child.once("close", resolve);

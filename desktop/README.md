@@ -18,8 +18,9 @@ pnpm run build      # tsc + copy the renderer HTML into dist/
 pnpm start          # or: pnpm dev (build + start)
 ```
 
-Requirements: Node 20+, `bash` on PATH (on Windows: Git Bash), `ffmpeg` on
-PATH for recording, and the two checkouts the app shells out to:
+Requirements: Node 20+, `pnpm` on PATH (the QA scripts run `pnpm test:e2e`
+and `pnpm exec playwright`), `bash` on PATH (on Windows: Git Bash), `ffmpeg`
+on PATH for recording, and the two checkouts the app shells out to:
 
 - this repo (`sanremes-qa-growth`) — the app finds it by walking up from its
   own folder, or set `QA_GROWTH_ROOT`, or use Settings → Choose repo folder.
@@ -35,6 +36,16 @@ PATH for recording, and the two checkouts the app shells out to:
   absent). Stdout/stderr stream live into the log pane; per-check PASS/FAIL
   lines and the final verdict are shown, plus the run-log path under
   `qa/runs/`. The exit code decides the verdict.
+- **Windows paths:** on the laptop the app converts Windows paths to POSIX
+  form (`C:\Users\...` → `/c/Users/...`) before handing them to Git Bash —
+  the MSYS2 runtime strips backslashes from the argv it receives, so a raw
+  Windows script path arrives mangled and bash exits 127 (v0.1.3 fix). The
+  conversion covers the script path, `SANREMES_DIR`, and the git clone
+  target (see `toBashPath` in `src/lib.ts`, unit-tested in
+  `test/win-path.test.mjs`). The spawn `cwd` stays a Windows path on
+  purpose: Node passes it to CreateProcess as a native directory. The
+  queue check (`node`) and the recorder (`ffmpeg`) are native Windows
+  binaries and take Windows paths as-is.
 - **Run prompt test** — runs `qa/run-prompt-test.sh`. On this checkout the
   spec is not present, so the script exits 3 and the app shows its
   **“NOT AVAILABLE HERE”** message as-is — a missing capability is shown,
@@ -121,6 +132,11 @@ Laptop-only (never verified on this VM):
 - The packaged Playwright run (`pnpm test:e2e:packaged`) — the desktop app
   only runs the dev-mode scripts; packaged runs stay in `qa/runbooks/`.
 - Any actual posting (browser-only, by design).
+- The Windows bash spawn itself: on Linux the smokes run `runQA` with POSIX
+  inputs, where the path converter is a pass-through. The conversion is
+  covered by the unit tests (`pnpm test` — 7 tests for `toBashPath` /
+  `qaBashSpawn` in `test/win-path.test.mjs`); the real Windows proof is the
+  user's laptop check after each release.
 
 ## Headless self-test (for verification, not a user feature)
 

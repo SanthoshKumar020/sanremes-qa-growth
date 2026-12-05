@@ -1,5 +1,6 @@
 // Pure helpers: parsing the backlog / loop docs and the QA script output.
 // No Electron imports here, so these are unit-testable with plain node.
+import * as path from "node:path";
 import type { ImproveItem, LoopStep, QACheck, ImproveRun } from "./api";
 
 export function slugify(title: string): string {
@@ -158,5 +159,62 @@ export function parseRunRecord(file: string, text: string): ImproveRun {
     verification: pick("Verification"),
     notes: notesMatch ? notesMatch[1].trim() : "",
     checklist,
+  };
+}
+
+/**
+ * Convert a Windows path to the POSIX form Git Bash / MSYS2 understands.
+ *
+ * Why: on Windows the app spawns Git Bash with a script path like
+ * `C:\Users\ELCOT\sanremes-qa-growth\qa\run-prompt-test.sh`. Node hands the
+ * argv to CreateProcess as one command line; the MSYS2 runtime parses that
+ * line with Unix-style backslash escapes, so `\U` becomes `U`, `\s` becomes
+ * `s`, and bash receives `C:UsersELCOT...` — exit 127, file not found. A
+ * POSIX path (`/c/Users/ELCOT/...`) has no backslashes, so nothing is
+ * mangled. Native Windows binaries (node, ffmpeg) take Windows paths fine
+ * and must NOT be fed through this — only paths handed to MSYS binaries
+ * (bash, git) go through here.
+ */
+export function toBashPath(p: string): string {
+  if (!p) return p;
+  let s = p;
+  // Extended-length prefix: \\?\C:\... -> C:\... then convert normally.
+  if (s.startsWith("\\\\?\\")) s = s.slice(4);
+  // UNC: \\server\share\... -> //server/share/... (the MSYS UNC form).
+  if (s.startsWith("\\\\")) {
+    return `//${s.slice(2).replace(/\\/g, "/")}`;
+  }
+  // Drive letter: C:\... or C:/... -> /c/...
+  const drive = s.match(/^([A-Za-z]):(.*)$/);
+  if (drive) {
+    const rest = drive[2];
+    if (rest !== "" && rest[0] !== "\\" && rest[0] !== "/") {
+      // Drive-relative (C:foo) has no POSIX equivalent — refuse loudly
+      // instead of silently changing where the path points.
+      throw new Error(`Cannot convert drive-relative path to a bash path: ${p}`);
+    }
+    return `/${drive[1].toLowerCase()}${rest.replace(/\\/g, "/")}`;
+  }
+  // Anything else (already POSIX, or relative): just normalise separators.
+  return s.replace(/\\/g, "/");
+}
+
+/**
+ * The exact values runQA hands to the bash spawn: the script path and the
+ * SANREMES_DIR env value, both in bash (POSIX) form. Pure, so the Windows
+ * spawn shape is unit-testable without Electron: a Windows path must come
+ * out POSIX, an already-POSIX path passes through unchanged. The spawn
+ * `cwd` is deliberately NOT converted here — Node passes cwd to
+ * CreateProcess as a native directory, and `/c/...` would fail there. The
+ * scripts `cd "$(dirname "$0")"` once bash starts, so the working
+ * directory inside bash is right anyway.
+ */
+export function qaBashSpawn(repoRoot: string, script: string, sanremesDir: string): {
+  scriptPath: string;
+  sanremesDir: string;
+} {
+  return {
+    scriptPath: toBashPath(path.join(repoRoot, "qa", script)),
+    sanremesDir: toBashPath(sanremesDir),
   };
 }

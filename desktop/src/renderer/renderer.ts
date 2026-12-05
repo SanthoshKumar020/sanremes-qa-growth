@@ -364,14 +364,18 @@ function renderDashboard(s: AppState): void {
     ? `System checks: ${deps.map((d) => `${d.name} ${d.ok ? "✓" : "✗"}`).join(" · ")}${missing.length ? ` — missing: ${missing.map((d) => d.name).join(", ")}` : ""}`
     : "";
   const bash = deps.find((d) => d.name === "bash");
+  const pnpm = deps.find((d) => d.name === "pnpm");
   const node = deps.find((d) => d.name === "node");
   const bashOk = bash ? bash.ok : true;
+  const pnpmOk = pnpm ? pnpm.ok : true;
   const nodeOk = node ? node.ok : true;
-  ($("btn-full") as HTMLButtonElement).disabled = !bashOk;
-  ($("btn-prompt") as HTMLButtonElement).disabled = !bashOk;
+  ($("btn-full") as HTMLButtonElement).disabled = !bashOk || !pnpmOk;
+  ($("btn-prompt") as HTMLButtonElement).disabled = !bashOk || !pnpmOk;
   ($("btn-queue-check") as HTMLButtonElement).disabled = !nodeOk;
   if (!bashOk) {
     $("qa-warn").innerHTML = `<div class="warn">QA runs need bash on PATH. ${esc(bash?.installHint ?? "")}</div>`;
+  } else if (!pnpmOk) {
+    $("qa-warn").innerHTML = `<div class="warn">QA runs need pnpm on PATH. ${esc(pnpm?.installHint ?? "")}</div>`;
   }
   if (!nodeOk) {
     $("queue-check-line").textContent = `Queue check needs node on PATH. ${node?.installHint ?? ""}`;
