@@ -1,0 +1,88 @@
+# Scenario — QA run short (20s vertical demo)
+# Source: the user's own screen recording of the QA tester app running
+# Run full QA (2026-12-05-1705 run, ALL PASS). The recording is a desktop
+# capture of the Playwright suite driving the real SanRemes app: splash,
+# home, New bot, E2E bot chat. One job per video: show the tests driving
+# the real app — proof the app works, not a slide deck about it.
+# Segment picked from frame-by-frame inspection (see
+# ~/workspace/qa-run-short-build-notes.md): 138-158s is the only clean
+# continuous stretch of real product footage — no QA-log screens, no
+# WhatsApp notification (that pops up ~40s), no dead white screen. The
+# app opens in ~10-15s bursts between test launches, so no 60s stretch
+# is clean; this tight 20s stretch beats a padded one. NOTE: the source
+# is VFR (avg 27.57fps) — frame numbers do NOT map to timestamps; all
+# boundaries here are timestamps, verified against the rendered clip.
+# An earlier cut ended at 161s and let 2s of QA log in (158-160s) — this
+# end at 158s is the fix. The E2E chat greeting is only ~1s (157-158s),
+# so the last caption starts at 17s to give it 3s on screen.
+# FIT: pad, not crop. The app window sits left-of-centre and its content
+# column is right-of-centre, so a centre crop cuts every line of the
+# home screen at the right edge (verified on frame simulations). Pad
+# keeps the whole UI visible on a blurred background.
+# Link (everywhere): https://sanremes-website.vercel.app/ — never the .exe.
+id: qa-run-short
+title: "The tests drive the real app"
+channels:
+  - youtube
+  - instagram
+format: video
+duration_target_seconds: 20
+fit: pad
+trim:
+  start: 138
+  end: 158
+hook: "The tests drive the real app."
+# On-screen caption lines, burned in by the render step. Times are seconds
+# into the FINAL clip (after trimming). Keep each line under ~40 characters
+# so it fits a 1080-wide frame.
+captions:
+  - at: 0
+    until: 3
+    text: "The tests drive the real app."
+  - at: 3
+    until: 7
+    text: "This is SanRemes, opening live."
+  - at: 7
+    until: 12
+    text: "A team of AI bots that does the work."
+  - at: 12
+    until: 16
+    text: "Start a company. Hire your team."
+  - at: 16
+    until: 19
+    text: "Make a new bot in one click."
+  - at: 17
+    until: 20
+    text: "Pick a starting point — it sets up."
+# Narration for the voiceover (rendered with the spoken-audio skill's TTS,
+# then muxed on — Piper/Kokoro are not installed on this VM). One line per
+# caption beat, plain spoken words. The voice file runs 21.2s; the clip is
+# 20s, so it is sped up 1.06x on mux (imperceptible) to fit exactly.
+narration: |-
+  This is SanRemes, opening live while its own tests run.
+  A team of AI bots that does the work — and checks with you first.
+  Hit Start a company, and hire your team.
+  Make a new bot in one click.
+  It greets you. Pick a starting point.
+  SanRemes — free Windows app. Link in the description.
+# The clip was recorded by the tester app itself (Record test run), not by
+# OBS — no record_steps to follow. The raw recording is the user's file:
+# workspace/user/media_library/video/ef/efdd7faf9e7ef40e3eec83c2e3e5a7c1df4a4fef3d379b0811a4d0ba3aad8322.mp4
+source_note: "QA tester screen recording, 2026-12-05-1705 run (ALL PASS). Segment 138-158s."
+caption_youtube: |-
+  Free download: https://sanremes-website.vercel.app/?utm_source=youtube&utm_medium=shorts&utm_campaign=qa-run-short
+
+  This is the real SanRemes app, opening live while its own tests run.
+  A team of AI bots that does the work — and checks with you first.
+  Free Windows app.
+caption_instagram: |-
+  The tests drive the real app.
+
+  This is SanRemes opening live while its own tests run. A team of AI
+  bots that does the work — and checks with you first.
+
+  Free app, link in bio: https://sanremes-website.vercel.app/
+  #AI #WindowsApp #Automation #Students #JobSearch
+publish:
+  privacy: unlisted
+  schedule_at: null
