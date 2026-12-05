@@ -1,0 +1,146 @@
+# Marketing queue — seeded from the 12-week plan (weeks 1–2)
+# One item per planned action. Statuses: idea -> drafted -> scheduled -> posted -> measured.
+# Rules: at most 3 items in `drafted`, 1 in `scheduled` per channel per week.
+# Every post needs approved: true (user approval) before it goes out.
+# Every download link is the website https://sanremes-website.vercel.app/
+# (Show HN / dev subreddits are the only exception: they link the GitHub repo).
+# Owner is solo: Santhoshkumar.
+
+items:
+  # --- Week 1 (Mon 2026-12-07 – Sun 2026-12-13): make the repo convert strangers ---
+  - id: q-001
+    title: "README + installer audit — repo is the landing page"
+    channel: github
+    format: task
+    status: idea
+    due: 2026-12-08
+    owner: Santhoshkumar
+    utm: null
+    checklist: growth/checklists/release.md
+    approved: null  # not a post
+    result: null
+  - id: q-002
+    title: "30s demo GIF for the README (above the fold)"
+    channel: github
+    format: asset
+    status: idea
+    due: 2026-12-09
+    owner: Santhoshkumar
+    utm: null
+    checklist: growth/checklists/youtube-shorts.md
+    approved: null  # not a post
+    result: null
+  - id: q-003
+    title: "3 bot demos that run first try (resume, interview prep, study planner)"
+    channel: github
+    format: task
+    status: idea
+    due: 2026-12-10
+    owner: Santhoshkumar
+    utm: null
+    checklist: growth/checklists/release.md
+    approved: null  # not a post
+    result: null
+  - id: q-004
+    title: "GitHub topics (up to 20) + custom social preview image"
+    channel: github
+    format: task
+    status: idea
+    due: 2026-12-11
+    owner: Santhoshkumar
+    utm: null
+    checklist: null
+    approved: null  # not a post
+    result: null
+  - id: q-005
+    title: "Create accounts: Reddit, X, YouTube, dev.to, Hashnode, Product Hunt (IG + Reddit already in progress — see growth/accounts.md)"
+    channel: setup
+    format: task
+    status: idea
+    due: 2026-12-12
+    owner: Santhoshkumar
+    utm: null
+    checklist: null
+    approved: null  # not a post
+    result: null
+  - id: q-006
+    title: "Record first 3 Shorts + 3 Reels (same files, 30–60s each, one job per video)"
+    channel: youtube
+    format: video
+    status: idea
+    due: 2026-12-13
+    owner: Santhoshkumar
+    utm: null
+    checklist: growth/checklists/youtube-shorts.md
+    approved: null  # not a post — recording only; posting is q-009 / q-010
+    result: null
+
+  # --- Week 2 (Mon 2026-12-14 – Sun 2026-12-20): first posts + Reddit warm-up ---
+  - id: q-007
+    title: "dev.to tutorial: How I built a free AI resume bot in Electron"
+    channel: devto
+    format: article
+    status: idea
+    due: 2026-12-16
+    owner: Santhoshkumar
+    utm: "?utm_source=devto&utm_medium=article&utm_campaign=resume-bot-tutorial"
+    checklist: growth/checklists/devto-hashnode.md
+    approved: false
+    result: null
+  - id: q-008
+    title: "Answer 5–10 Reddit threads with no links (warm-up, r/SideProject + r/opensource + r/AI_Agents)"
+    channel: reddit
+    format: comment
+    status: idea
+    due: 2026-12-18
+    owner: Santhoshkumar
+    utm: null
+    checklist: growth/checklists/reddit-post.md
+    approved: null  # not a post — genuine answers only, no links
+    result: null
+  - id: q-009
+    title: "Short/Reel A: Resume bot — paste a job description, get a tailored resume in 60 seconds"
+    channel: youtube
+    format: shorts
+    status: drafted
+    due: 2026-12-15
+    owner: Santhoshkumar
+    utm: "?utm_source=youtube&utm_medium=shorts&utm_campaign=resume-bot"
+    checklist: growth/checklists/youtube-shorts.md
+    approved: false
+    result: null
+    draft: growth/content/drafts/01-shorts-reels-resume-bot-script.md
+  - id: q-010
+    title: "Short/Reel B: Interview prep bot"
+    channel: instagram
+    format: reel
+    status: idea
+    due: 2026-12-17
+    owner: Santhoshkumar
+    utm: "?utm_source=instagram&utm_medium=reel&utm_campaign=interview-prep-bot"
+    checklist: growth/checklists/instagram-reels.md
+    approved: false
+    result: null
+  - id: q-011
+    title: "LinkedIn carousel: 5 AI bots I built for placement season"
+    channel: linkedin
+    format: carousel
+    status: drafted
+    due: 2026-12-18
+    owner: Santhoshkumar
+    utm: "?utm_source=linkedin&utm_medium=carousel&utm_campaign=placement-bots"
+    checklist: growth/checklists/linkedin.md
+    approved: false
+    result: null
+    draft: growth/content/drafts/02-linkedin-carousel-placement-bots.md
+  - id: q-012
+    title: "Week 2 measure + queue review (Sunday)"
+    channel: metrics
+    format: task
+    status: idea
+    due: 2026-12-20
+    owner: Santhoshkumar
+    utm: null
+    checklist: null
+    approved: null  # not a post
+    result: null
